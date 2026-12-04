@@ -1,6 +1,6 @@
 # CBB LLoader — NCAA Men's Basketball
 
-Versión estable **0.1.25** (primera versión 0.1.0) basada en el archivo aportado `userscript - cfb lloader-0.1.6.user.js`.
+Versión estable **0.1.26** (primera versión 0.1.0) basada en el archivo aportado `userscript - cfb lloader-0.1.6.user.js`.
 
 Este script **vincula enlaces de partidos de ESPN con la tabla de eventos de Rover**. No llena puntajes ni resultados del juego. **Exclusivamente vincula partidos ESPN, compara la hora y verifica si los equipos están invertidos.** Las 58 funciones del CFB LLoader fueron transferidas y adaptadas; se añadieron cuatro funciones auxiliares para CBB.
 
@@ -153,3 +153,7 @@ Se incorpora el equipo **Idaho Vandals (Rover 972 → ESPN 70)**. Se agregan 59 
 ## Missouri State incorporado — v0.1.25
 
 Se agrega **Missouri State Bears (Rover 840 → ESPN 2623)**, coherente con el mapa verificado del proyecto separado CBB EF Score. Se incorpora Drake (Rover 836, ESPN 2181) @ Missouri State (Rover 840, ESPN 2623), confirmado por ambas universidades para el **21/11/2026, 2:00 PM CT = 3:00 PM ET**. Total **364 equipos** y **584 cruces** de referencia. No se asigna un gameId real de ESPN ni se cambia la lógica de fecha, hora o localía.
+
+## Tarleton State y localía neutral — v0.1.26
+
+Se incorpora **Tarleton State** (Rover **386**, ESPN **2627**) y un cruce de referencia Tarleton State @ Pittsburgh (Rover Pittsburgh 684 → ESPN 221), reportado como SN **1244650** para el 5 de diciembre de 2026. Total **365 equipos** y **585 cruces de referencia**. No se configura la hora real ni un ESPN gameId, ya que se han publicado horarios discrepantes. **Villanova @ Saint Joseph's** (SN **1257948**) se disputa en sede neutral; se mantiene en revisión de localía, sin forzar una vinculación automática por coincidencia de nombres y hora.

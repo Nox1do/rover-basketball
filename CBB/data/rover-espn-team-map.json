@@ -60,6 +60,11 @@
     "rover_name": "Mercyhurst",
     "espn_id": "2385"
   },
+  "386": {
+    "rover_name": "Tarleton State",
+    "espn_id": "2627",
+    "espn_name": "Tarleton State Texans"
+  },
   "388": {
     "rover_name": "Bellarmine",
     "espn_id": "91"

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.1.26] - 2026-12-04
+
+- Se añade Tarleton State (código Rover 386 → ESPN 2627), resolviendo `AWAY sin equivalencia ESPN`.
+- Se incorpora Tarleton State @ Pittsburgh como cruce de referencia (365 equipos, 585 cruces).
+- La inversión de localía Villanova @ Saint Joseph's, en sede neutral, sigue exigiendo revisión manual.
+- Regresiones para el mapeo nuevo y la protección contra inversiones; sin cambios en lógica de fechas, horas o guardado.
+
+
 ## [0.1.25] - 2026-11-21
 
 - Se agrega Missouri State (Rover 840 → ESPN 2623) para resolver el aviso HOME sin equivalencia ESPN.

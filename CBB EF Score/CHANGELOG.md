@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.0.18 — 2026-12-05
+
+Agrega Stonehill (Rover 164, ESPN 284, FOX 904) tras NO_MAP_HOME en SN 1244543. Holy Cross 889 ya estaba registrado. Mapa de 363 equipos, regresión de final con OT. Sin cambios en la lógica de validación, fuentes o reintentos.
+
 ## 0.0.17 — 2026-11-24
 
 Fallback FINAL controlado: si ESPN confirma el final y sus parciales están ausentes, FOX puede completar los campos faltantes únicamente con identidad, fecha, estado, totales y parciales disponibles coincidentes. Se valida la suma y la evidencia OT; nunca se reemplazan datos contradictorios. La UI y el diagnóstico identifican los parciales FOX. Regresiones Samford–Georgia Tech (SN 1229125), rechazos y Firefox; sin cambios en mapa ni guardado manual.

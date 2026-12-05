@@ -58,8 +58,8 @@ function halfGame(q,{period=1,clock='0:00',detail='Halftime'}={}) {
   return g;
 }
 
-test('362 CBB identities retain special LIU and distinct Miami teams',()=>{
-  const {q}=load(); assert.equal(Object.keys(q.TEAM_MAP).length,362);
+test('363 CBB identities retain special LIU and distinct Miami teams',()=>{
+  const {q}=load(); assert.equal(Object.keys(q.TEAM_MAP).length,363);
   assert.equal(q.getTeamMap('856').espn_id,'112358');
   assert.equal(q.getTeamMap('856').fox_id,'1468');
   assert.notEqual(q.getTeamMap('646').fox_id,q.getTeamMap('815').fox_id);
@@ -463,4 +463,27 @@ test('FINAL fallback supports coherent overtime and rejects inconsistent period 
   assert.equal(result.ok,true);assert.equal(result.game.away.ot,5);
   foxLink.foxEvent.right.otPeriods=[{period:4,value:5}];
   assert.equal(q.recoverFinalSplitsFromFox(game,foxLink).ok,false);
+});
+
+test('2026-12-05 Holy Cross / Stonehill Rover SN 1244543 uses verified IDs',()=>{
+  const {q}=load();
+  assert.equal(q.getTeamMap('889').espn_id,'107');
+  assert.equal(q.getTeamMap('889').fox_id,'233');
+  assert.equal(q.getTeamMap('164').espn_id,'284');
+  assert.equal(q.getTeamMap('164').fox_id,'904');
+  const game=q.normalizeGameSummary({header:{competitions:[{
+    date:'2026-12-05T18:00Z',status:{period:3,type:{name:'STATUS_FINAL',state:'post',completed:true}},
+    competitors:[{homeAway:'away',team:{id:'107'},score:'68',linescores:[25,37,6].map(value=>({value}))},
+      {homeAway:'home',team:{id:'284'},score:'70',linescores:[24,38,8].map(value=>({value}))}]
+  }]}},{espnEventId:'401919852',rover:{roverEventId:'1244543',date:'2026-12-05',away:{roverCode:'889'},home:{roverCode:'164'}}});
+  assert.equal(game.pairMatchesRover,true);
+  assert.equal(q.validateWritableGamePhase(game,'FINAL').ok,true);
+  const foxLink={ok:true,ids:{away:'233',home:'904'},foxEvent:{foxEventId:'269676',date:'2026-12-05',status:{normalized:'FINAL',period:3},
+    left:{foxTeamId:'233',h1:25,h2:37,ot:6,final:68},right:{foxTeamId:'904',h1:24,h2:38,ot:8,final:70}}};
+  assert.equal(q.verifyFoxResult(game,'FINAL',foxLink).ok,true);
+  const plan=q.buildRoverResultPlan(game);
+  const v=Object.fromEntries(plan.scoreFields.map(x=>[x.id,x.value]));
+  assert.equal(v['1244543T1Q2Basq'],25);assert.equal(v['1244543T1Q4Basq'],37);assert.equal(v['1244543T1OTBasq'],6);
+  assert.equal(v['1244543T2Q2Basq'],24);assert.equal(v['1244543T2Q4Basq'],38);assert.equal(v['1244543T2OTBasq'],8);
+  assert.equal(plan.statusValue,'3');
 });

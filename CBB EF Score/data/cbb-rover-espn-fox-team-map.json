@@ -43,6 +43,22 @@
     "rover_source": "https://github.com/Nox1do/rover-basketball/blob/main/CBB/data/rover-espn-team-map.json",
     "fox_source": "https://www.foxsports.com/college-basketball/team-stats?season=2026&category=scoring&page=6"
   },
+  "164": {
+    "rover_name": "Stonehill",
+    "espn_id": "284",
+    "espn_name": "Stonehill Skyhawks",
+    "fox_id": "904",
+    "fox_name": "Stonehill Skyhawks",
+    "fox_url": "https://www.foxsports.com/college-basketball/stonehill-skyhawks-team",
+    "fox_match_method": "VERIFIED_TEAM_HEADER",
+    "fox_match_status": "MATCHED",
+    "rover_code": "164",
+    "espn_url": "https://www.espn.com/mens-college-basketball/team/_/id/284",
+    "rover_source": "User screenshot Rover SN 1244543: 889 Holy Cross @ 164 Stonehill, 2026-12-05",
+    "espn_source": "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=20261205&groups=50&limit=1000",
+    "fox_source": "https://www.foxsports.com/college-basketball/holy-cross-crusaders-vs-stonehill-skyhawks-dec-05-2026-game-boxscore-269676",
+    "verified_date": "2026-12-05"
+  },
   "176": {
     "rover_name": "St. Thomas-Minnesota",
     "espn_id": "2900",

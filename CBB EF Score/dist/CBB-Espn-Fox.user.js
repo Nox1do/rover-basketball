@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CBB Espn-Fox
 // @namespace    https://roversport.net/
-// @version      0.0.17
+// @version      0.0.18
 // @description  NCAA masculino: ESPN + validación FOX; H1→Q2, H2→Q4, OT y Final. Firefox/Tampermonkey.
 // @author       noeg
 // @match        https://www.roversport.net/adm/es/*
@@ -22,7 +22,7 @@
 (() => {
     "use strict";
 
-    const VERSION = "0.0.17";
+    const VERSION = "0.0.18";
     const TAG = "[CBB Espn-Fox]";
 
     /*
@@ -41,13 +41,14 @@
 
     // ============================================================
     // MOD 01 - MAPA ROVER COD -> ESPN + FOX TEAM ID
-    // 362 códigos Rover con equivalencia ESPN y FOX CBB; identidad por código, no por nombre.
+    // 363 códigos Rover con equivalencia ESPN y FOX CBB; identidad por código, no por nombre.
     // ============================================================
 
     const TEAM_MAP = {
         "133": {"rover_name":"Lindenwood","espn_id":"2815","espn_name":"Lindenwood Lions","fox_id":"1130","fox_name":"Lindenwood Lions"},
         "134": {"rover_name":"UC San Diego","espn_id":"28","espn_name":"UC San Diego Tritons","fox_id":"610","fox_name":"UC San Diego Tritons"},
         "135": {"rover_name":"Utah Tech","espn_id":"3101","espn_name":"Utah Tech Trailblazers","fox_id":"1181","fox_name":"Utah Tech Trailblazers"},
+        "164": {"rover_name":"Stonehill","espn_id":"284","espn_name":"Stonehill Skyhawks","fox_id":"904","fox_name":"Stonehill Skyhawks"},
         "176": {"rover_name":"St. Thomas-Minnesota","espn_id":"2900","espn_name":"St. Thomas Tommies","fox_id":"573","fox_name":"St. Thomas Tommies"},
         "179": {"rover_name":"Southern Indiana","espn_id":"88","espn_name":"Southern Indiana Screaming Eagles","fox_id":"990","fox_name":"Southern Indiana Screaming Eagles"},
         "254": {"rover_name":"Southeast Missouri St","espn_id":"2546","espn_name":"Southeast Missouri State Redhawks","fox_id":"216","fox_name":"Southeast Missouri State Redhawks"},

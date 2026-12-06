@@ -1,0 +1,24 @@
+name: Relay tested Kalshi 0.0.13
+on:
+  push:
+    branches:
+      - delivery/kalshi-0.0.13
+permissions:
+  actions: read
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Extract approved artifact bytes for the test branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --location \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/Nox1do/rover-basketball/actions/artifacts/16002973582/zip' \
+            --output kalshi.zip
+          echo 'e8d5f2d3b496cb0b9d33755bee1c247b9eb65dff4f0c02ac304feec8bb1155bf  kalshi.zip' | sha256sum --check
+          base64 -w 1000 kalshi.zip | awk '{print "KALSHI_ARTIFACT " NR " " $0}'

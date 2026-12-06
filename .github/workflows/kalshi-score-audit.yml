@@ -1,0 +1,49 @@
+name: Kalshi score audit
+on:
+  push:
+    paths:
+      - '.github/workflows/kalshi-score-audit.yml'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'Eastern schedule date (YYYY-MM-DD)'
+        required: true
+        default: '2026-12-05'
+        type: string
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Kalshi
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run real read-only audit
+        env:
+          AUDIT_DATE: ${{ inputs.date || '2026-12-05' }}
+        run: |
+          mkdir -p audit-output
+          set +e
+          node scripts/check-scores.mjs "$AUDIT_DATE" > audit-output/scores.json 2>audit-output/errors.log
+          result=$?
+          set -e
+          echo "Audit exit: $result"
+          cat audit-output/errors.log
+          if [ -s audit-output/scores.json ]; then
+            node scripts/summarize-audit.mjs audit-output/scores.json | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No valid score report produced" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$result"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kalshi-score-audit
+          path: Kalshi/audit-output/
+          retention-days: 14

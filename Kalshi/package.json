@@ -1,0 +1,20 @@
+{
+  "name": "cbb-kalshi",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "CBB identity resolution and userscript build foundation",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/team-resolver.test.mjs",
+    "build": "node scripts/build.mjs",
+    "check": "npm test && npm run build && node --check dist/Kalshi.user.js",
+    "test:firefox": "node --test tests/firefox.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.62.1"
+  }
+}

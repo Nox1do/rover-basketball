@@ -1,0 +1,8 @@
+# Changelog
+
+## 0.0.1 (foundation)
+
+- Master team crosswalk and validated compact build.
+- Identity resolution using Rover, ESPN, FOX and Kalshi UUIDs.
+- Safe pair matching independent of provider ordering.
+- Modular esbuild foundation; no score fetching or publishing yet.

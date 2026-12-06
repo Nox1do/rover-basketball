@@ -1,0 +1,32 @@
+name: Kalshi foundation
+on:
+  push:
+    paths:
+      - 'Kalshi/**'
+      - '.github/workflows/kalshi.yml'
+  pull_request:
+    paths:
+      - 'Kalshi/**'
+      - '.github/workflows/kalshi.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Kalshi
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run check
+      - run: npx playwright install --with-deps firefox
+      - run: npm run test:firefox
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kalshi-foundation
+          path: Kalshi/dist/

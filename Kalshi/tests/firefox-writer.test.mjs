@@ -31,7 +31,7 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
  const inputs=['T1','T2'].flatMap(side=>['Q1','Q2','Q3','Q4','OT','TOT'].map(q=>'<input id="100'+side+q+'Basq" value="9">')).join('');
  const editor='<form id="form"><div id="'+(rv2?'rv2_editor':'resEditContainer')+'"><input type="hidden" name="evento[]" value="100"><input type="hidden" id="100-Edited" value="0"><table><tr><td>'+inputs+'<select id="100-Estado">'+['0','1','2','3','4'].map(v=>'<option value="'+v+'" '+(v===(alreadyFinal?'3':'0')?'selected':'')+'>'+v+'</option>').join('')+'</select></td></tr></table></div></form>';
  await page.setContent(filters+list+editor);
- if(missing)await page.locator('#100T2Q4Basq').evaluate(e=>e.remove());
+ if(missing)await page.locator('[id="100T2Q4Basq"]').evaluate(e=>e.remove());
  await page.evaluate(({e,f,k,l,p,fox,rv2})=>{
   if(rv2){window._rv2_currentEvento='100';window.unsafeWindow=window;}
   window.requests=[];window.submitEvents=0;window.fieldEvents=[];window.hold=false;window.pending=[];

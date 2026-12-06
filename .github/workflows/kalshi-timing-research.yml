@@ -1,0 +1,13 @@
+name: Kalshi timing research
+on:
+  push:
+    branches:
+      - research/kalshi-rmu-iuin-timing
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node Kalshi/research/rmu-iuin-timing.mjs

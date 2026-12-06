@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.9
+
+- Check saved halves automatically when a loaded Rover event has verified scores. Refresh can recheck and still blocks writes on differences.
+
 ## 0.0.8
 
 - Compare saved partials with verified scores on explicit refresh. Check Q2 at H1 complete and Q2/Q4 at Finalized, for both teams.

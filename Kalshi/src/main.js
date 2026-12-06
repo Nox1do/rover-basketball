@@ -2,7 +2,7 @@ import {createTeamResolver} from './team-resolver.js';
 import {createRoverAdapter} from './rover-adapter.js';
 import {createRoverUi} from './rover-ui.js';
 import {createBrowserService} from './browser-service.js';
-import {buildResultPlan,applyResultPlan,isCompletedRoverResult} from './result-writer.js';
+import {buildResultPlan,applyResultPlan,inspectSavedHalves,isCompletedRoverResult} from './result-writer.js';
 
 const resolver=createTeamResolver(__TEAM_MAP__);
 console.info('[Kalshi '+__VERSION__+'] Team crosswalk ready: '+resolver.size);
@@ -77,7 +77,7 @@ const scoreText=(v,reverse)=>Array.isArray(v)?(reverse?[v[1],v[0]]:v).join('-'):
 function notice(r,row,reverse,write=null){
  const s=row.scores,v=row.verification;
  const text=(f)=>scoreText(s.espn?.[f],reverse);
- const title=['ESPN','FOX','Kalshi'].map(p=>p+': '+['h1','h2','ot','ft'].map(f=>f.toUpperCase()+' '+scoreText(s[p.toLowerCase()]?.[f],reverse)).join(' | ')).concat(Object.entries(v).map(([f,x])=>f.toUpperCase()+': '+x),Object.entries(row.errors).map(([p,e])=>p+': '+e),[write?.ok?(write.changed?'Formulario actualizado; falta Guardar Resultados.':'Rover ya tenía esos valores.'):'No se modificó Rover.',write&&!write.ok?'Bloqueo: '+write.reason:'']).join('\n');
+ const title=['ESPN','FOX','Kalshi'].map(p=>p+': '+['h1','h2','ot','ft'].map(f=>f.toUpperCase()+' '+scoreText(s[p.toLowerCase()]?.[f],reverse)).join(' | ')).concat(Object.entries(v).map(([f,x])=>f.toUpperCase()+': '+x),Object.entries(row.errors).map(([p,e])=>p+': '+e),[write?.ok?(write.changed?'Formulario actualizado. Falta guardar resultados.':write.reviewOnly?'Parciales guardados verificados.':'Rover ya tenía esos valores.'):'No se modificó Rover.',write&&!write.ok?'Bloqueo: '+write.reason:'']).join('\n');
  if(write?.reason==='ROVER_SAVED_HALVES_MISMATCH'){
   const {differences}=write.savedHalves;
   const halves=[...new Set(differences.map(x=>x.half))];
@@ -182,20 +182,21 @@ async function refresh(r,{manual=false,apply=false}={}){
   }
   const row=await pending;
   if(!still(r,token))return;
-  let write=null;
-  if(apply){const plan=buildResultPlan(r,row);write=plan.ok?applyResultPlan(adapter,plan,()=>still(r,token)):plan;}
+  const plan=buildResultPlan(r,row);
+  const write=apply?(plan.ok?applyResultPlan(adapter,plan,()=>still(r,token)):plan):null;
+  const result=apply?write:inspectSavedHalves(adapter,plan);
   if(!still(r,token))return;
-  if(write?.savedHalves){
-   const review=write.savedHalves;
+  if(result?.savedHalves){
+   const review=result.savedHalves;
    ui.showSavedDifferences(review.differences);
-   const entry={version:__VERSION__,evento:r.roverEventId,fecha:new Date().toISOString(),
+   const entry={version:__VERSION__,evento:r.roverEventId,fecha:new Date().toISOString(),origen:apply?'botón':'carga',
     estado:review.status==='2'?'H1 completado':'Finalizado',revisados:review.halves,diferencias:review.differences};
    if(review.differences.length)console.warn('[Kalshi] Diferencia guardada',JSON.stringify(entry));
    else console.info('[Kalshi] Parciales guardados verificados',JSON.stringify(entry));
   }else if(write?.ok&&!checkSaved){
    ui.showSavedDifferences([]);
   }
-  render(r,{...base,...notice(r,row,reverse,write)});
+  render(r,{...base,...notice(r,row,reverse,result)});
   console.info('[Kalshi] Latencia',JSON.stringify({version:__VERSION__,...row.timing,requestMode,uiMs:Math.round(performance.now()-started)}));
   console.info('[Kalshi] Verificación',r.roverEventId,row,write);
  }catch(e){

@@ -237,12 +237,16 @@ for(const [options,label] of [
  assert.deepEqual(await values(),before);
 });
 
-test('Firefox checks only saved H1, highlights the change and leaves the form intact',async t=>{
+test('Firefox checks only saved H1 after loading and preserves the fields on refresh',async t=>{
  const {page,root,values,update,corrections}=await setup(t,{saved:{
   '-Estado':2,T1Q2:34,T2Q2:30,T1Q4:90,T2Q4:91
  }});
  const before=await values();
  const calls=await page.evaluate(()=>window.requestDetails.length);
+ await root.locator('[data-role="result-notice"]').filter({hasText:'Revisar H1 guardado'}).waitFor();
+ assert.equal(calls,7);
+ assert.equal(corrections[0].origen,'carga');
+ assert.deepEqual(await page.evaluate(()=>window.fieldEvents),[]);
  await update();
  await root.locator('[data-role="result-notice"]').filter({hasText:'Revisar H1 guardado'}).waitFor();
  assert.deepEqual(await values(),before);
@@ -250,6 +254,7 @@ test('Firefox checks only saved H1, highlights the change and leaves the form in
  assert.match(await page.locator('[id="100T1Q2Basq"]').getAttribute('title'),/Guardado: 34.*Verificado: 35/);
  assert.equal(await page.locator('[id="100T1Q2Basq"]').evaluate(field=>getComputedStyle(field).backgroundColor),'rgba(213, 40, 40, 0.24)');
  assert.equal(await page.evaluate(()=>window.requestDetails.length),calls+4);
+ assert.equal(corrections.at(-1).origen,'botón');
  assert.deepEqual(corrections[0].revisados,['H1']);
  assert.deepEqual(corrections[0].diferencias,[{id:'100T1Q2Basq',half:'H1',team:'T1',saved:'34',verified:'35'}]);
  assert.equal(await page.evaluate(()=>window.submitEvents),0);
@@ -273,6 +278,9 @@ test('Firefox final reviews H1 and H2 in Rover order and clears the marks only a
  const before=await values();
  const changed=page.locator('.rs-kalshi-saved-difference');
  const badge=root.locator('[data-role="result-notice"]');
+ await badge.filter({hasText:'Revisar H1 y H2 guardados'}).waitFor();
+ assert.equal(corrections[0].origen,'carga');
+ assert.deepEqual(await page.evaluate(()=>window.fieldEvents),[]);
  await page.locator('[id="100T1Q4Basq"]').evaluate(field=>field.title='Título original');
  await update();
  assert.deepEqual(await values(),before);
@@ -309,6 +317,7 @@ for(const [options,notice] of [
 ])test('Firefox avoids new saved-score alerts without a clean form and agreed sources '+notice,async t=>{
  const {page,root,values,update}=await setup(t,options);
  const before=await values();
+ assert.equal(await page.locator('.rs-kalshi-saved-difference').count(),0);
  await update();
  await root.locator('[data-role="result-notice"]').filter({hasText:notice}).waitFor();
  assert.deepEqual(await values(),before);

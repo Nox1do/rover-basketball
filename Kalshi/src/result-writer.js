@@ -6,14 +6,16 @@ const equal=(a,b)=>validPair(a)&&validPair(b)&&a.every((x,i)=>x===b[i]);
 const fail=reason=>({ok:false,reason});
 export const isCompletedRoverResult=status=>status==='2'||status==='3';
 
-function compareSavedHalves(plan,controls,status){
+function compareSavedHalves(plan,status,readValue){
  const halves=status==='3'?['H1','H2']:['H1'];
  const differences=[];
  for(const half of halves){
   const quarter=half==='H1'?'Q2':'Q4';
   for(const team of ['T1','T2']){
    const id=plan.eventId+team+quarter+'Basq';
-   const saved=controls.get(id).value.trim();
+   const value=readValue(id);
+   if(typeof value!=='string')return null;
+   const saved=value.trim();
    const verified=plan.scoreFields.find(field=>field.id===id).value;
    if(!/^\d+$/.test(saved)||Number(saved)!==Number(verified)){
     differences.push({id,half,team,saved,verified});
@@ -22,6 +24,26 @@ function compareSavedHalves(plan,controls,status){
  }
  return {status,halves,differences};
 }
+function savedReview(savedHalves){
+ if(savedHalves.differences.length)return {...fail('ROVER_SAVED_HALVES_MISMATCH'),savedHalves};
+ return {ok:true,savedHalves};
+}
+
+export function inspectSavedHalves(adapter,plan){
+ if(!plan?.ok||adapter.getEditorEventId()!==plan.eventId)return null;
+ const container=adapter.getEditorContainer();
+ if(!container)return null;
+ const readValue=id=>{
+  const controls=container.querySelectorAll('#'+CSS.escape(id));
+  return controls.length===1?controls[0].value:undefined;
+ };
+ const status=readValue(plan.statusId);
+ if(!isCompletedRoverResult(status)||readValue(plan.editedId)!=='0'||
+    (status==='3'&&plan.phase!=='FINAL'))return null;
+ const compared=compareSavedHalves(plan,status,readValue);
+ return compared?{...savedReview(compared),reviewOnly:true}:null;
+}
+
 function complete(s){return fields.every(f=>validPair(s?.[f]))&&s.ft.every((x,i)=>x===s.h1[i]+s.h2[i]+s.ot[i]);}
 export function buildResultPlan(rover,row){
  const id=String(rover?.roverEventId??''),e=row?.event,s=row?.scores;
@@ -81,10 +103,10 @@ export function applyResultPlan(adapter,plan,isCurrent){
  const edited=controls.get(plan.editedId).value;
  let savedHalves;
  if(isCompletedRoverResult(status)){
-  const compared=compareSavedHalves(plan,controls,status);
+  const compared=compareSavedHalves(plan,status,id=>controls.get(id).value);
   if(edited==='0'){
    savedHalves=compared;
-   if(compared.differences.length)return {...fail('ROVER_SAVED_HALVES_MISMATCH'),savedHalves};
+   if(savedHalves.differences.length)return savedReview(savedHalves);
   }else if(compared.differences.length){
    return fail('ROVER_UNSAVED_HALVES');
   }

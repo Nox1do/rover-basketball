@@ -4,6 +4,24 @@ const fields=['h1','h2','ot','ft'];
 const validPair=v=>Array.isArray(v)&&v.length===2&&v.every(x=>Number.isSafeInteger(x)&&x>=0);
 const equal=(a,b)=>validPair(a)&&validPair(b)&&a.every((x,i)=>x===b[i]);
 const fail=reason=>({ok:false,reason});
+export const isCompletedRoverResult=status=>status==='2'||status==='3';
+
+function compareSavedHalves(plan,controls,status){
+ const halves=status==='3'?['H1','H2']:['H1'];
+ const differences=[];
+ for(const half of halves){
+  const quarter=half==='H1'?'Q2':'Q4';
+  for(const team of ['T1','T2']){
+   const id=plan.eventId+team+quarter+'Basq';
+   const saved=controls.get(id).value.trim();
+   const verified=plan.scoreFields.find(field=>field.id===id).value;
+   if(!/^\d+$/.test(saved)||Number(saved)!==Number(verified)){
+    differences.push({id,half,team,saved,verified});
+   }
+  }
+ }
+ return {status,halves,differences};
+}
 function complete(s){return fields.every(f=>validPair(s?.[f]))&&s.ft.every((x,i)=>x===s.h1[i]+s.h2[i]+s.ot[i]);}
 export function buildResultPlan(rover,row){
  const id=String(rover?.roverEventId??''),e=row?.event,s=row?.scores;
@@ -60,11 +78,22 @@ export function applyResultPlan(adapter,plan,isCurrent){
  if(!['0','1','2','3'].includes(status))return fail('ROVER_STATUS_BLOCKED');
  const current=()=>isCurrent()&&adapter.getEditorContainer()===container&&adapter.getEditorEventId()===plan.eventId&&[...controls].every(([id,el])=>el.isConnected&&container.querySelector('#'+CSS.escape(id))===el);
  if(!current())return fail('EVENT_CHANGED');
+ const edited=controls.get(plan.editedId).value;
+ let savedHalves;
+ if(isCompletedRoverResult(status)){
+  const compared=compareSavedHalves(plan,controls,status);
+  if(edited==='0'){
+   savedHalves=compared;
+   if(compared.differences.length)return {...fail('ROVER_SAVED_HALVES_MISMATCH'),savedHalves};
+  }else if(compared.differences.length){
+   return fail('ROVER_UNSAVED_HALVES');
+  }
+ }
  // Stage all DOM values synchronously, before dispatching any page handlers.
  // If an input rejects its value, restore the original snapshot without events.
  const changed=expected.slice(0,-1).filter(x=>controls.get(x.id).value!==x.value);
- if(!changed.length)return {ok:true,changed:false,phase:plan.phase};
- if(controls.get(plan.editedId).value!=='1')changed.push(expected.at(-1));
+ if(!changed.length)return {ok:true,changed:false,phase:plan.phase,savedHalves};
+ if(edited!=='1')changed.push(expected.at(-1));
  const snapshot=new Map([...controls].map(([id,el])=>[id,el.value]));
  const rollback=()=>{for(const [id,value] of snapshot){const el=controls.get(id);if(el.isConnected&&container.contains(el))el.value=value;}};
  try{
@@ -79,5 +108,5 @@ export function applyResultPlan(adapter,plan,isCurrent){
   }
  }
  if(!current()||expected.some(x=>controls.get(x.id).value!==x.value)){rollback();return fail('WRITE_REJECTED');}
- return {ok:true,changed:true,phase:plan.phase};
+ return {ok:true,changed:true,phase:plan.phase,savedHalves};
 }

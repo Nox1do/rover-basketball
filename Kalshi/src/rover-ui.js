@@ -33,6 +33,12 @@ const STYLE_ID='rs-kalshi-cbb-style';
 
             #${UI_ID} * { box-sizing: border-box; }
 
+            #resEditContainer .rs-kalshi-saved-difference,
+            #rv2_editor .rs-kalshi-saved-difference {
+                background-color: rgba(213, 40, 40, .24) !important;
+                box-shadow: inset 0 0 0 1px rgba(213, 40, 40, .52);
+            }
+
             #${UI_ID} .rs-cbb-link-row {
                 display: flex;
                 align-items: stretch;
@@ -425,7 +431,27 @@ const {getEditorContainer,getRoverViewKind,clean}=adapter;
 
 
 function root(){return document.getElementById(UI_ID);}
-function remove(){root()?.remove();}
+const markedFields=new Map();
+function showSavedDifferences(differences){
+ for(const [field,{original,title}] of markedFields){
+  field.classList.remove('rs-kalshi-saved-difference');
+  if(field.getAttribute('title')===title){
+   if(original===null)field.removeAttribute('title');
+   else field.setAttribute('title',original);
+  }
+ }
+ markedFields.clear();
+ const container=getEditorContainer();
+ for(const {id,half,saved,verified} of differences){
+  const field=container?.querySelector('#'+CSS.escape(id));
+  if(!field)continue;
+  const title=half+' · Guardado: '+(saved||'vacío')+' · Verificado: '+verified;
+  markedFields.set(field,{original:field.getAttribute('title'),title});
+  field.classList.add('rs-kalshi-saved-difference');
+  field.setAttribute('title',title);
+ }
+}
+function remove(){showSavedDifferences([]);root()?.remove();}
 function mount(rover){
  installStyles();
  const container=getEditorContainer();if(!container)return null;
@@ -496,5 +522,5 @@ function manual(rover,candidates){
  panel.querySelectorAll('button').forEach(b=>b.type='button');
  el.appendChild(panel);
 }
-return {root,remove,render,manual};
+return {root,remove,render,manual,showSavedDifferences};
 }

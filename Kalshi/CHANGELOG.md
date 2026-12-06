@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.8
+
+- Compare saved partials with verified scores on explicit refresh. Check Q2 at H1 complete and Q2/Q4 at Finalized, for both teams.
+- Highlight differing inputs in translucent red, show saved and verified scores on hover, and block the write. Log the difference and its timestamp.
+
 ## 0.0.7
 
 - Show a disabled bar when the selected game's fields are visible while Rover confirms its identity. Check for direct property changes during the opening frames.

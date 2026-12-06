@@ -2,7 +2,7 @@ import {createTeamResolver} from './team-resolver.js';
 import {createRoverAdapter} from './rover-adapter.js';
 import {createRoverUi} from './rover-ui.js';
 import {createBrowserService} from './browser-service.js';
-import {buildResultPlan,applyResultPlan} from './result-writer.js';
+import {buildResultPlan,applyResultPlan,isCompletedRoverResult} from './result-writer.js';
 
 const resolver=createTeamResolver(__TEAM_MAP__);
 console.info('[Kalshi '+__VERSION__+'] Team crosswalk ready: '+resolver.size);
@@ -74,10 +74,17 @@ function selected(){
 }
 const still=(r,token)=>{const next=selected();return token===seq&&filter()===filterSignature&&next&&signature(next)===signature(r);};
 const scoreText=(v,reverse)=>Array.isArray(v)?(reverse?[v[1],v[0]]:v).join('-'):'—';
-function notice(row,reverse,write=null){
+function notice(r,row,reverse,write=null){
  const s=row.scores,v=row.verification;
  const text=(f)=>scoreText(s.espn?.[f],reverse);
  const title=['ESPN','FOX','Kalshi'].map(p=>p+': '+['h1','h2','ot','ft'].map(f=>f.toUpperCase()+' '+scoreText(s[p.toLowerCase()]?.[f],reverse)).join(' | ')).concat(Object.entries(v).map(([f,x])=>f.toUpperCase()+': '+x),Object.entries(row.errors).map(([p,e])=>p+': '+e),[write?.ok?(write.changed?'Formulario actualizado; falta Guardar Resultados.':'Rover ya tenía esos valores.'):'No se modificó Rover.',write&&!write.ok?'Bloqueo: '+write.reason:'']).join('\n');
+ if(write?.reason==='ROVER_SAVED_HALVES_MISMATCH'){
+  const {differences}=write.savedHalves;
+  const halves=[...new Set(differences.map(x=>x.half))].join(' y ');
+  const changes=differences.map(x=>x.half+' '+(x.team==='T1'?r.away.roverName:r.home.roverName)+' · Guardado '+(x.saved||'vacío')+' → Verificado '+x.verified);
+  return {notice:'Revisar '+halves+' guardado',noticeClass:'is-error',fieldClass:'rs-cbb-field-error',tooltip:[...changes,title].join('\n')};
+ }
+ if(write?.reason==='ROVER_UNSAVED_HALVES')return {notice:'Cambios sin guardar · Revisar',noticeClass:'is-waiting',tooltip:title};
  if(write&&!write.ok&&['MISSING_OR_DUPLICATE_CONTROLS','INVALID_CONTROLS','WRITE_REJECTED','EDITOR_CHANGED_DURING_WRITE','ROVER_STATUS_BLOCKED','ROVER_ALREADY_FINAL','EVENT_CHANGED','TEAM_ID_MAPPING_FAILED'].includes(write.reason))return {notice:write.reason==='ROVER_ALREADY_FINAL'?'Rover ya está en final':'No se pudo llenar',noticeClass:'is-error',tooltip:title};
  if(Object.values(v).includes('MISMATCH'))return {notice:'Fuentes no coinciden',noticeClass:'is-error',fieldClass:'rs-cbb-field-error',tooltip:title};
  if(s.espn?.state==='FINAL'&&s.fox?.state==='FINAL'){
@@ -149,9 +156,11 @@ async function refresh(r,{manual=false,apply=false}={}){
   const event=list[0],reverse=event.rover.away!==r.away.roverCode;
   const label=r.away.roverName+' @ '+r.home.roverName+' — ESPN #'+event.espn.id;
   const base={mode,message:label,eventId:event.espn.id,reverse,fieldClass:mode==='MANUAL'?'rs-cbb-field-manual':''};
-  let pending,requestMode;
+  let pending,requestMode,checkSaved=false;
   if(apply){
-   const entry=preparationFor(r,event);
+   const status=adapter.getEditorContainer()?.querySelector('#'+CSS.escape(r.roverEventId+'-Estado'))?.value;
+   checkSaved=isCompletedRoverResult(status);
+   const entry=checkSaved?null:preparationFor(r,event);
    prepared=null;
    if(entry&&!entry.row){
     pending=entry.promise;
@@ -161,7 +170,7 @@ async function refresh(r,{manual=false,apply=false}={}){
     requestMode='preparado';
    }else{
     pending=service.scores(event,{fresh:true});
-    requestMode='consulta nueva';
+    requestMode=checkSaved?'verificación guardada':'consulta nueva';
    }
   }else{
    const entry=prepare(r,event);
@@ -176,7 +185,17 @@ async function refresh(r,{manual=false,apply=false}={}){
   let write=null;
   if(apply){const plan=buildResultPlan(r,row);write=plan.ok?applyResultPlan(adapter,plan,()=>still(r,token)):plan;}
   if(!still(r,token))return;
-  render(r,{...base,...notice(row,reverse,write)});
+  if(write?.savedHalves){
+   const review=write.savedHalves;
+   ui.showSavedDifferences(review.differences);
+   const entry={version:__VERSION__,evento:r.roverEventId,fecha:new Date().toISOString(),
+    estado:review.status==='2'?'H1 completado':'Finalizado',revisados:review.halves,diferencias:review.differences};
+   if(review.differences.length)console.warn('[Kalshi] Diferencia guardada',JSON.stringify(entry));
+   else console.info('[Kalshi] Parciales guardados verificados',JSON.stringify(entry));
+  }else if(write?.ok&&!checkSaved){
+   ui.showSavedDifferences([]);
+  }
+  render(r,{...base,...notice(r,row,reverse,write)});
   console.info('[Kalshi] Latencia',JSON.stringify({version:__VERSION__,...row.timing,requestMode,uiMs:Math.round(performance.now()-started)}));
   console.info('[Kalshi] Verificación',r.roverEventId,row,write);
  }catch(e){

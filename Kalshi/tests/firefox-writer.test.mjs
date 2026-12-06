@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {firefox} from 'playwright';
-async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false}={}){
+async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null}={}){
  const source=await readFile(new URL('../dist/Kalshi.user.js',import.meta.url),'utf8');
  const master=JSON.parse(await readFile(new URL('../data/cbb-team-crosswalk.json',import.meta.url),'utf8'));
  const a=master.teams['691'],h=master.teams['277'],id='401929280',fid='270567',kid='bc7ac172-8b8f-5586-a9ad-4bdbca6b8abb',time='2026-12-06T00:30:00Z';
@@ -31,11 +31,13 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
  if(lag)l.details.status='inprogress';
  if(emptyPbp)p.pbp.periods=[];
  const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
- const page=await browser.newPage({timezoneId:'America/Santo_Domingo'}),errors=[],openings=[];
+ const page=await browser.newPage({timezoneId:'America/Santo_Domingo'}),errors=[],openings=[],corrections=[];
  page.on('pageerror',e=>errors.push(e.message));
  page.on('console',message=>{
   const prefix='[Kalshi] Apertura ';
   if(message.text().startsWith(prefix))openings.push(JSON.parse(message.text().slice(prefix.length)));
+  const difference='[Kalshi] Diferencia guardada ';
+  if(message.text().startsWith(difference))corrections.push(JSON.parse(message.text().slice(difference.length)));
  });
  const filters='<select id="'+(rv2?'rv2_categoria':'categoria')+'"><option>BASKETBALL</option><option>FOOTBALL</option></select><label for="league">LEAGUE</label><span '+(rv2?'id="rv2_ligaC"':'')+'><select id="league"><option>CBB</option><option>NBA</option></select></span><input id="'+(rv2?'rv2_fecha':'fecha')+'" name="fecha" value="2026-12-05"><button id="rv2_searchBtn">Search</button>';
  const names=rv2?['Villanova','Saint Josephs']:['691 Villanova','277 Saint Josephs'];if(reversed)names.reverse();
@@ -43,6 +45,11 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
  const inputs=['T1','T2'].flatMap(side=>['Q1','Q2','Q3','Q4','OT','TOT'].map(q=>'<input id="100'+side+q+'Basq" value="9">')).join('');
  const editor='<form id="form"><div id="'+(rv2?'rv2_editor':'resEditContainer')+'"><input type="hidden" name="evento[]" value="100"><input type="hidden" id="100-Edited" value="0"><table><tr><td>'+inputs+'<select id="100-Estado">'+['0','1','2','3','4'].map(v=>'<option value="'+v+'" '+(v===(alreadyFinal?'3':'0')?'selected':'')+'>'+v+'</option>').join('')+'</select></td></tr></table></div></form>';
  await page.setContent(filters+list+(editorDelayed?'':editor));
+ if(saved)await page.evaluate(saved=>{
+  for(const [field,value] of Object.entries(saved)){
+   document.getElementById('100'+field+(field.startsWith('-')?'':'Basq')).value=String(value);
+  }
+ },saved);
  if(missing)await page.locator('[id="100T2Q4Basq"]').evaluate(e=>e.remove());
  await page.evaluate(({e,f,k,l,p,fox,rv2,holdInitial,polling,identityDelayed})=>{
   const realNow=Date.now;
@@ -69,7 +76,7 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
  },{html:editor,lateIdentity});
  const values=()=>page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('[id^="100"]')].filter(e=>'value'in e).map(e=>[e.id,e.value])));
  const update=async()=>{await root.locator('.rs-cbb-refresh').click();await page.waitForFunction(()=>!document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh')?.disabled);};
- return {page,root,errors,values,update,ready,openEditor,openings};
+ return {page,root,errors,values,update,ready,openEditor,openings,corrections};
 }
 for(const rv2 of [false,true])test('Firefox '+(rv2?'RV2':'classic')+' explicit final fill, original field mapping and no submission',async t=>{
  const {page,values,update,errors}=await setup(t,{rv2,reversed:rv2});
@@ -228,4 +235,82 @@ for(const [options,label] of [
  const before=await values();
  await update();
  assert.deepEqual(await values(),before);
+});
+
+test('Firefox checks only saved H1, highlights the change and leaves the form intact',async t=>{
+ const {page,root,values,update,corrections}=await setup(t,{saved:{
+  '-Estado':2,T1Q2:34,T2Q2:30,T1Q4:90,T2Q4:91
+ }});
+ const before=await values();
+ const calls=await page.evaluate(()=>window.requestDetails.length);
+ await update();
+ await root.locator('[data-role="result-notice"]').filter({hasText:'Revisar H1 guardado'}).waitFor();
+ assert.deepEqual(await values(),before);
+ assert.deepEqual(await page.locator('.rs-kalshi-saved-difference').evaluateAll(fields=>fields.map(field=>field.id)),['100T1Q2Basq']);
+ assert.match(await page.locator('[id="100T1Q2Basq"]').getAttribute('title'),/Guardado: 34.*Verificado: 35/);
+ assert.equal(await page.locator('[id="100T1Q2Basq"]').evaluate(field=>getComputedStyle(field).backgroundColor),'rgba(213, 40, 40, 0.24)');
+ assert.equal(await page.evaluate(()=>window.requestDetails.length),calls+4);
+ assert.deepEqual(corrections[0].revisados,['H1']);
+ assert.deepEqual(corrections[0].diferencias,[{id:'100T1Q2Basq',half:'H1',team:'T1',saved:'34',verified:'35'}]);
+ assert.equal(await page.evaluate(()=>window.submitEvents),0);
+});
+
+test('Firefox verifies saved H1 and fills the final when H1 agrees',async t=>{
+ const {page,values,update}=await setup(t,{saved:{'-Estado':2,T1Q2:35,T2Q2:30}});
+ await update();
+ const after=await values();
+ assert.equal(after['100-Estado'],'3');
+ assert.equal(after['100T1Q4Basq'],'39');
+ assert.equal(after['100T2Q4Basq'],'38');
+ assert.equal(await page.locator('.rs-kalshi-saved-difference').count(),0);
+});
+
+test('Firefox final reviews H1 and H2 in Rover order and clears the marks only after a saved match',async t=>{
+ const {page,root,values,update,corrections}=await setup(t,{rv2:true,reversed:true,saved:{
+  '-Estado':3,T1Q1:0,T1Q2:30,T1Q3:0,T1Q4:37,T1OT:0,T1TOT:68,
+  T2Q1:0,T2Q2:34,T2Q3:0,T2Q4:39,T2OT:0,T2TOT:74
+ }});
+ const before=await values();
+ const changed=page.locator('.rs-kalshi-saved-difference');
+ const badge=root.locator('[data-role="result-notice"]');
+ await page.locator('[id="100T1Q4Basq"]').evaluate(field=>field.title='Título original');
+ await update();
+ assert.deepEqual(await values(),before);
+ await badge.filter({hasText:'Revisar H1 y H2 guardado'}).waitFor();
+ assert.deepEqual(await changed.evaluateAll(fields=>fields.map(field=>field.id)),['100T1Q4Basq','100T2Q2Basq']);
+ assert.deepEqual(corrections[0].revisados,['H1','H2']);
+ assert.deepEqual(corrections[0].diferencias.map(({half,team,saved,verified})=>[half,team,saved,verified]),[
+  ['H1','T2','34','35'],['H2','T1','37','38']
+ ]);
+
+ await page.evaluate(()=>{
+  document.getElementById('100T1Q4Basq').value='38';
+  document.getElementById('100T2Q2Basq').value='35';
+  document.getElementById('100-Edited').value='1';
+ });
+ await update();
+ assert.equal(await changed.count(),2);
+ await page.locator('[id="100-Edited"]').evaluate(field=>field.value='0');
+ await update();
+ assert.equal(await changed.count(),0);
+ assert.equal(await page.locator('[id="100T1Q4Basq"]').getAttribute('title'),'Título original');
+ assert.equal((await values())['100-Edited'],'0');
+ await page.evaluate(()=>{document.getElementById('100T1Q4Basq').value='37';});
+ await update();
+ assert.equal(await changed.count(),1);
+ await page.selectOption('#league','NBA');
+ await root.waitFor({state:'detached'});
+ assert.equal(await changed.count(),0);
+});
+
+for(const [options,notice] of [
+ [{saved:{'-Estado':3,'-Edited':1}},'Cambios sin guardar'],
+ [{saved:{'-Estado':3},mismatch:true},'Fuentes no coinciden']
+])test('Firefox avoids new saved-score alerts without a clean form and agreed sources '+notice,async t=>{
+ const {page,root,values,update}=await setup(t,options);
+ const before=await values();
+ await update();
+ await root.locator('[data-role="result-notice"]').filter({hasText:notice}).waitFor();
+ assert.deepEqual(await values(),before);
+ assert.equal(await page.locator('.rs-kalshi-saved-difference').count(),0);
 });

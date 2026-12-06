@@ -1,4 +1,4 @@
-# Kalshi — CBB (0.0.7)
+# Kalshi — CBB (0.0.8)
 
 Independent project; CBB EF Score is unchanged. Independent userscript with verified GitHub distribution.
 
@@ -44,13 +44,17 @@ The browser bundle reuses CBB EF Score 0.0.18 compact bar styles and classic/RV2
 
 Only an explicit click on refresh fills the selected Rover form. Automatic linking and manual binding never write scores. A final needs complete consistent ESPN and FOX splits plus confirmed Kalshi FT; missing individual Kalshi partials allow ESPN/FOX agreement. Every available disagreement blocks. H1 needs ESPN/FOX confirmed H1 and live Kalshi state, with any available Kalshi H1 agreeing. The writer verifies all original controls, blocks H1 downgrade from final, stages values and dispatches input/change events. Q2=H1, Q4=H2, Q1/Q3=0, OT aggregate, TOT=FT; status 2/3 and Edited=1 on changes. No submit, save or ticket processing. Do not run competing writers together. Browser tests use simulated Rover editors; real environment validation is still required.
 
+## Saved partials (0.0.8)
+
+Refresh checks Q2 (H1) for H1 completed and Q2/Q4 (H1/H2) for Finalized. The check uses the saved values shown in Rover with `Edited=0` and the scores accepted by the existing source checks. Differences block the write and tint only the affected inputs in translucent red. Each tint shows the saved and verified values on hover. The console entry `[Kalshi] Diferencia guardada` includes the event ID, timestamp and changed fields. A matching saved comparison clears the tint. Differences in an editor with unsaved changes are held for review without marking them as saved discrepancies.
+
 ## Performance (0.0.2)
 
 Search preloads event identities (5 min cache), indexed by Rover team pair.
 
 ## Result preparation (0.0.5)
 
-Selecting a row starts four fresh GETs in parallel (ESPN summary, FOX event, Kalshi live data and play-by-play). Refresh shares the selected row's pending verification. A complete result that already passed field validation can be reused once within five seconds from the start of that verification. Other clicks start a fresh verification. The bar mounts when the editor appears and updates in place. The bar can show a disabled loading state while the editor identity is being confirmed. The console log `[Kalshi] Apertura` measures the editor, bar, identity and final status from the same click. Scheduled games display their ESPN start time in Eastern time. The console log `[Kalshi] Latencia` shows whether refresh used preparation and reports the time from click to field update.
+Selecting a row starts four fresh GETs in parallel (ESPN summary, FOX event, Kalshi live data and play-by-play). Refresh shares the selected row's pending verification. A complete result that already passed field validation can be reused once within five seconds from the start of that verification for a result that is still pending. Refresh in a completed state requests a fresh score check. The bar mounts when the editor appears and updates in place. The bar can show a disabled loading state while the editor identity is being confirmed. The console log `[Kalshi] Apertura` measures the editor, bar, identity and final status from the same click. Scheduled games display their ESPN start time in Eastern time. The console log `[Kalshi] Latencia` shows whether refresh used preparation and reports the time from click to field update.
 
 ## Installation and automatic updates
 

@@ -83,8 +83,7 @@ export function normalizeFox(data,match){
   const declared=status.match(/\b(?:(\d+))?OT\b/);const n=declared?Number(declared[1]??1):otCount;
   return fromPeriods(align(rows,match,'fox'),final?'FINAL':live?'LIVE':'UNCONFIRMED',completed,final?2+Math.max(n,otCount):null);
 }
-// Cross-period recovery is restricted to finalized games. The next recorded
-// play must corroborate the previous cumulative score before that play.
+// The next recorded play must corroborate the previous cumulative score before that play.
 const nonScoring = new Set(['rebound','turnover','twopointmiss','threepointmiss','freethrowmiss','personalfoul','shootingfoul','offensivefoul','officialtimeout','timeout','opentip','jumpball','steal','block','substitution']);
 const scoring = Object.freeze({twopointmade:2,threepointmade:3,freethrowmade:1});
 function clockSeconds(value){
@@ -115,6 +114,8 @@ export function normalizeKalshi(live,stats,match){
   if(!final&&!active)return out;
   const order=match.kalshiOrder;if(!order||![0,1].includes(order.awayIndex)||order.homeIndex!==1-order.awayIndex)throw Error('Missing Kalshi orientation');
   const orient=(a,b)=>{const p=pair(point(a),point(b));return p?[p[order.awayIndex],p[order.homeIndex]]:null;};
+  const halftime=n===1&&d.status==='halftime';
+  const liveH1Boundary=active&&d.status!=='halftime'&&d.result_pending!==true&&Number.isInteger(n)&&n>=2;
   if(active)out.live=liveScore(n,d.status==='halftime',orient(d.away_points,d.home_points),d.period_remaining_time);
   if(final){out.ft=orient(d.away_points,d.home_points);if(out.ft)out.evidence.ft='LIVE_DATA_FINAL';}
   if(final&&n===2){out.ot=[0,0];out.otPeriods=[];out.evidence.ot='NO_OVERTIME';}
@@ -129,15 +130,24 @@ export function normalizeKalshi(live,stats,match){
   for(let i=1;i<=n;i++){
     const p=periods.get(i);if(!p)continue;
     const last=orient(p.last.away_points,p.last.home_points),next=periods.get(i+1)?.first;
-    const closed=final||i<n||(i===1&&d.status==='halftime');
+    const closed=final||i<n||halftime;
     if(!closed)continue;
     const boundary=/^(?:0|00):00$/.test(p.last.clock??'')||(next&&/^(?:20|5|05):00$/.test(next.clock??'')&&eq(last,orient(next.away_points,next.home_points)))||(final&&i===n&&eq(last,out.ft));
     if(boundary){ends.set(i,last);methods.set(i,'PBP_END');}
-    else if(final&&i<n&&continuousBoundary(p.last,next,match,i===1?1200:300)){ends.set(i,last);methods.set(i,'PBP_CONTINUITY');}
+    else if(i<n&&(final||(i===1&&liveH1Boundary))&&continuousBoundary(p.last,next,match,i===1?1200:300)){
+      ends.set(i,last);
+      methods.set(i,'PBP_CONTINUITY');
+    }
   }
   if(final&&ends.has(n)&&!eq(ends.get(n),out.ft)){out.issue='PBP_FINAL_MISMATCH';return out;}
-  out.h1=ends.get(1)??null;
-  if(out.h1)out.evidence.h1=methods.get(1);
+  const firstHalf=ends.get(1)??null;
+  const halftimeScore=halftime&&d.result_pending!==true?(out.live?.score??null):null;
+  if(firstHalf&&halftimeScore&&!eq(firstHalf,halftimeScore)){
+    out.issue='HALFTIME_SCORE_MISMATCH';
+    return out;
+  }
+  out.h1=firstHalf??halftimeScore;
+  out.evidence.h1=firstHalf?methods.get(1):halftimeScore?'LIVE_DATA_HALFTIME':null;
   out.h2=sub(ends.get(2),out.h1);
   if(out.h2)out.evidence.h2=methods.get(1)==='PBP_CONTINUITY'||methods.get(2)==='PBP_CONTINUITY'?'PBP_CONTINUITY':'PBP_DIFFERENCE';
   if(final&&n>2){

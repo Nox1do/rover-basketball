@@ -42,10 +42,40 @@ test('continuity rejects unrecognized, conflicting or excessively distant bounda
   assert.equal(scores.normalizeKalshi(live,p,match).h1,null);
  }
 });
-test('experimental continuity is not used for a live game',()=>{
- const p=structuredClone(pbp);p.pbp.periods[1].events[0].clock='0:02';p.pbp.periods[0].events[1].event_type='rebound';
- const l={...live,details:{...live.details,status:'inprogress',period_remaining_time:'10:00'}};
- assert.equal(scores.normalizeKalshi(l,p,match).h1,null);
+test('real UT Martin game recovers only H1 during the second half',()=>{
+ const id='646ee176-53d5-56a7-a55e-05c87ffd40b5';
+ const game={status:'MATCHED',kalshi:{id,away:'f68e37a4-2c8f-45f4-8182-6695da1efff3',home:'2218c674-5650-4372-98d5-d27faca3d5a7'},kalshiOrder:{awayIndex:0,homeIndex:1}};
+ const snapshot={milestone_id:id,type:'basketball_game',details:{status:'inprogress',period:2,period_type:'half',away_points:39,home_points:41,period_remaining_time:'11:53',live_data_delayed:false}};
+ const boundary={pbp:{periods:[
+  {period_number:2,period_type:'half',events:[{...play(513,'19:46',30,31),event_type:'turnover',attribution:game.kalshi.home}]},
+  {period_number:1,period_type:'half',events:[{...play(492,'0:01',30,31),event_type:'turnover',attribution:game.kalshi.home}]}
+ ]}};
+ const actual=scores.normalizeKalshi(snapshot,boundary,game);
+ assert.deepEqual(periods(actual),{h1:[30,31],h2:null,ot:null,ft:null});
+ assert.equal(actual.evidence.h1,'PBP_CONTINUITY');
+ for(const details of [{period:1},{result_pending:true},{live_data_delayed:true}]){
+  assert.equal(scores.normalizeKalshi({...snapshot,details:{...snapshot.details,...details}},boundary,game).h1,null);
+ }
+ for(const change of [{home_points:32},{event_type:'unknown'},{clock:'17:59'}]){
+  const rejected=structuredClone(boundary);
+  Object.assign(rejected.pbp.periods[0].events[0],change);
+  assert.equal(scores.normalizeKalshi(snapshot,rejected,game).h1,null);
+ }
+});
+
+test('explicit halftime supplies H1 if the closing play is missing',()=>{
+ const snapshot={...live,details:{...live.details,status:'halftime',period:1,away_points:30,home_points:35}};
+ const actual=scores.normalizeKalshi(snapshot,null,match);
+ assert.deepEqual(periods(actual),{h1:[35,30],h2:null,ot:null,ft:null});
+ assert.equal(actual.evidence.h1,'LIVE_DATA_HALFTIME');
+ for(const details of [{status:'inprogress'},{period:2},{result_pending:true},{live_data_delayed:true},{home_points:34.5}]){
+  assert.equal(scores.normalizeKalshi({...snapshot,details:{...snapshot.details,...details}},null,match).h1,null);
+ }
+ const confirmed=scores.normalizeKalshi(snapshot,pbp,match);
+ assert.equal(confirmed.evidence.h1,'PBP_END');
+ const conflict=scores.normalizeKalshi({...snapshot,details:{...snapshot.details,home_points:34}},pbp,match);
+ assert.equal(conflict.h1,null);
+ assert.equal(conflict.issue,'HALFTIME_SCORE_MISMATCH');
 });
 test('closed regulation derives H2 from FT minus confirmed H1 if final PBP absent',()=>{
  const p={pbp:{periods:[pbp.pbp.periods[1]]}};

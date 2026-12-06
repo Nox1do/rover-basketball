@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {firefox} from 'playwright';
-async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null,foxRightSecondHalf=null,livePhase=null,omitEspnClock=false}={}){
+async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null,foxRightSecondHalf=null,livePhase=null,omitEspnClock=false,kalshiHalfBoundary=null}={}){
  const source=await readFile(new URL('../dist/Kalshi.user.js',import.meta.url),'utf8');
  const master=JSON.parse(await readFile(new URL('../data/cbb-team-crosswalk.json',import.meta.url),'utf8'));
  const a=master.teams['691'],h=master.teams['277'],id='401929280',fid='270567',kid='bc7ac172-8b8f-5586-a9ad-4bdbca6b8abb',time='2026-12-06T00:30:00Z';
@@ -35,6 +35,11 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
   f.header.statusLine=halftime?'HALFTIME':period===1?'1ST HALF':period===2?'2ND HALF':'OT';
   l.details={status:halftime?'halftime':'inprogress',period,period_remaining_time:clock,home_points:score[0],away_points:score[1]};
   e.competitions[0].competitors.forEach((c,i)=>{c.score=String(score[i]);});
+ }
+ if(kalshiHalfBoundary){
+  const [away,home]=kalshiHalfBoundary;
+  p.pbp.periods[0].events=[{sequence:492,clock:'0:01',event_type:'turnover',away_points:away,home_points:home}];
+  p.pbp.periods[1].events=[{sequence:513,clock:'19:46',event_type:'turnover',away_points:away,home_points:home}];
  }
  if(mismatch)l.details.home_points+=1;
  if(lag)l.details.status='inprogress';
@@ -461,4 +466,44 @@ for(const [period,clock,score,expected,reversed,halftime,omitEspnClock] of [
  assert.equal((await values())['100-Edited'],'0');
  assert.deepEqual(await page.evaluate(()=>window.fieldEvents),[]);
  assert.deepEqual(errors,[]);
+});
+
+for(const mismatchH1 of [false,true])test('Firefox reconstructed H1 '+(mismatchH1?'blocks a conflicting score':'corroborates ESPN and FOX'),async t=>{
+ const {page,root,values,update}=await setup(t,{
+  livePhase:{period:2,clock:'8:37',score:[50,45]},
+  kalshiHalfBoundary:[mismatchH1?31:30,35]
+ });
+ const badge=root.locator('[data-role="result-notice"]');
+ assert.match(await badge.getAttribute('title'),mismatchH1?/Kalshi: H1 35-31/:/H1: TRIPLE_MATCH/);
+ const before=await values();
+ assert.equal(before['100-Edited'],'0');
+ await update();
+ const after=await values();
+ if(mismatchH1){
+  assert.equal(await badge.textContent(),'Fuentes no coinciden');
+  assert.deepEqual(after,before);
+  assert.deepEqual(await page.evaluate(()=>window.fieldEvents),[]);
+ }else{
+  assert.equal(after['100-Estado'],'2');
+  assert.equal(after['100T1Q2Basq'],'35');
+  assert.equal(after['100T2Q2Basq'],'30');
+  assert.equal(after['100T1Q4Basq'],'');
+ }
+ assert.equal(await page.evaluate(()=>window.submitEvents),0);
+});
+
+for(const mismatch of [false,true])test('Firefox halftime snapshot '+(mismatch?'blocks an internal Kalshi conflict':'supplies the H1 without plays'),async t=>{
+ const {root,values,update}=await setup(t,{phase:'H1',emptyPbp:!mismatch,mismatch});
+ const badge=root.locator('[data-role="result-notice"]');
+ const before=await values();
+ if(mismatch)assert.equal(await badge.textContent(),'Kalshi no coincide en H1');
+ else assert.match(await badge.getAttribute('title'),/H1: TRIPLE_MATCH/);
+ await update();
+ const after=await values();
+ if(mismatch)assert.deepEqual(after,before);
+ else{
+  assert.equal(after['100-Estado'],'2');
+  assert.equal(after['100T1Q2Basq'],'35');
+  assert.equal(after['100T2Q2Basq'],'30');
+ }
 });

@@ -78,6 +78,7 @@ function notice(r,row,reverse,write=null,audit=null){
  const s=row.scores,v=row.verification;
  const text=(f)=>scoreText(s.espn?.[f],reverse);
  const title=['ESPN','FOX','Kalshi'].map(p=>p+': '+['h1','h2','ot','ft'].map(f=>f.toUpperCase()+' '+scoreText(s[p.toLowerCase()]?.[f],reverse)).join(' | ')).concat(Object.entries(v).map(([f,x])=>f.toUpperCase()+': '+x),Object.entries(row.errors).map(([p,e])=>p+': '+e),[write?.ok?(write.changed?'Formulario actualizado. Falta guardar resultados.':'Rover ya tenía esos valores.'):'No se modificó Rover.',write&&!write.ok?'Bloqueo: '+write.reason:'']).join('\n');
+ if(s.kalshi?.issue==='HALFTIME_SCORE_MISMATCH')return {notice:'Kalshi no coincide en H1',noticeClass:'is-error',tooltip:title};
  if(audit){
   const differences=[],pending=[],labels=[];
   for(const half of audit.halves){

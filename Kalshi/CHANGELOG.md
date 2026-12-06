@@ -4,6 +4,8 @@
 
 - Show the live period, accumulated score and source clock together in a single warm-colored badge. Keep H1 visible after halftime and label overtime as OT, OT2 and onward.
 
+- Corroborate H1 using Kalshi's halftime snapshot or consecutive plays across the start of H2. Keep ESPN and FOX agreement mandatory when filling H1 and block conflicting scores.
+
 ## 0.0.12
 
 - Clear stale score warnings after an unsaved edit is rechecked, when unlinking a game, and when the current result cannot be audited. Preserve prior confirmations for later checks.

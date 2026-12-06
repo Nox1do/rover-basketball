@@ -1,0 +1,16 @@
+name: Marist Iona halftime research
+on:
+  push:
+    branches:
+      - research/kalshi-marist-iona
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node Kalshi/research/marist-iona.mjs

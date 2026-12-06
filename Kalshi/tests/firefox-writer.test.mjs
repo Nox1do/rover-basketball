@@ -276,7 +276,7 @@ test('Firefox final reviews H1 and H2 in Rover order and clears the marks only a
  await page.locator('[id="100T1Q4Basq"]').evaluate(field=>field.title='Título original');
  await update();
  assert.deepEqual(await values(),before);
- await badge.filter({hasText:'Revisar H1 y H2 guardado'}).waitFor();
+ await badge.filter({hasText:'Revisar H1 y H2 guardados'}).waitFor();
  assert.deepEqual(await changed.evaluateAll(fields=>fields.map(field=>field.id)),['100T1Q4Basq','100T2Q2Basq']);
  assert.deepEqual(corrections[0].revisados,['H1','H2']);
  assert.deepEqual(corrections[0].diferencias.map(({half,team,saved,verified})=>[half,team,saved,verified]),[

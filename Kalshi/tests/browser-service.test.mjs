@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createBrowserService,adaptEspnSummary} from '../src/browser-service.js';
+const event={status:'MATCHED',rover:{away:'691',home:'277'},espn:{id:'1',away:'222',home:'2603',time:'2026-12-06T00:30:00Z'},fox:{id:'2',away:'58',home:'18'},kalshi:{id:'3'},foxOrder:{awayIndex:0,homeIndex:1},kalshiOrder:{awayIndex:0,homeIndex:1}};
+const summary=()=>({header:{id:'1',league:{id:'41'},competitions:[{id:'1',date:event.espn.time,status:{type:{state:'post',completed:true,name:'STATUS_FINAL'}},competitors:[{team:{id:'222'},score:'74',linescores:[{displayValue:'35'},{displayValue:'39'}]},{team:{id:'2603'},score:'68',linescores:[{displayValue:'30'},{displayValue:'38'}]}]}]}});
+const fox={header:{id:'2',eventStatus:3,statusLine:'FINAL',leftTeam:{uri:'basketball/cbk/teams/58',name:'VILL',score:74},rightTeam:{uri:'basketball/cbk/teams/18',name:'JOES',score:68}}};
+const live={live_datas:[{milestone_id:'3',type:'basketball_game',details:{status:'closed',period:2,away_points:74,home_points:68,period_remaining_time:'0:00'}}]};
+const data=u=>u.includes('/summary?')?summary():u.includes('foxsports')?fox:u.includes('/batch?')?live:{pbp:{}};
+test('ESPN summary positional periods and missing final period are normalized',()=>{const e=adaptEspnSummary(summary(),event);assert.equal(e.competitions[0].status.period,2);assert.equal(e.competitions[0].competitors[0].linescores[1].period,2);const bad=summary();bad.header.competitions[0].date='2026-12-07T00:30:00Z';assert.throws(()=>adaptEspnSummary(bad,event));});
+test('four direct requests overlap; cache, single flight and forced refresh are independent',async()=>{
+ let calls=[],pending=[];
+ const s=createBrowserService(null,(u,opt)=>new Promise(resolve=>{calls.push({u,opt});pending.push(()=>resolve(data(u)));}));
+ const p=s.scores(event);const q=s.scores(event);assert.equal(p,q);
+ await Promise.resolve();await Promise.resolve();assert.equal(calls.length,4);
+ pending.splice(0).forEach(fn=>fn());const row=await p;assert.deepEqual(row.scores.espn.ft,[74,68]);assert.equal(row.verification.ft,'TRIPLE_MATCH');
+ await s.scores(event);assert.equal(calls.length,4);
+ const r=s.scores(event,{fresh:true});await Promise.resolve();await Promise.resolve();assert.equal(calls.length,8);assert.ok(calls.slice(4).every(x=>x.opt.fresh));pending.splice(0).forEach(fn=>fn());await r;
+ assert.ok(calls.every(x=>!/scoreboard\?|scores-segment|\/milestones\?/.test(x.u)));
+});
+test('preview in-flight cannot supply fresh write response',async()=>{
+ const pending=[];const s=createBrowserService(null,(u,opt)=>new Promise(resolve=>pending.push({u,opt,resolve})));
+ const a=s.scores(event),b=s.scores(event,{fresh:true});assert.notEqual(a,b);
+ await Promise.resolve();await Promise.resolve();assert.equal(pending.length,8);
+ pending.filter(x=>x.opt.fresh).forEach(x=>x.resolve(data(x.u)));await b;
+ pending.filter(x=>!x.opt.fresh).forEach(x=>x.resolve(data(x.u)));await a;
+ assert.equal(s.peekScore(event).timing.fresh,true);
+});
+test('one source failure remains missing rather than reusing old data',async()=>{
+ let bad=false;const s=createBrowserService(null,async u=>{if(bad&&u.includes('foxsports'))throw Error('offline');return data(u);});
+ await s.scores(event);bad=true;const r=await s.scores(event,{fresh:true});assert.equal(r.scores.fox,undefined);assert.equal(r.errors.fox,'offline');assert.equal(r.verification.ft,'INSUFFICIENT');
+});

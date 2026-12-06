@@ -37,10 +37,10 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
   window.requests=[];window.submitEvents=0;window.fieldEvents=[];window.hold=false;window.pending=[];
   document.getElementById('form').addEventListener('submit',ev=>{ev.preventDefault();window.submitEvents++;});
   for(const type of ['input','change'])document.addEventListener(type,ev=>window.fieldEvents.push([ev.target.id,type]));
-  window.GM_xmlhttpRequest=o=>{window.requests.push(o.method);const u=o.url;const data=u.includes('scoreboard?')?{events:[e]}:u.includes('scores-segment')?fox:u.includes('/milestones?')?{milestones:[k]}:u.includes('/batch?')?{live_datas:[l]}:u.includes('/game_stats')?p:f;const deliver=()=>o.onload({status:200,responseText:JSON.stringify(data),finalUrl:u});if(window.hold)window.pending.push(deliver);else queueMicrotask(deliver);};
+  window.GM_xmlhttpRequest=o=>{window.requests.push(o.method);window.requestDetails??=[];window.requestDetails.push({url:o.url,nocache:o.nocache});const u=o.url;const data=u.includes('scoreboard?')?{events:[e]}:u.includes('/summary?')?{header:{id:e.id,league:{id:'41'},competitions:[{...e.competitions[0],id:e.id,date:e.date,status:e.status}]}}:u.includes('scores-segment')?fox:u.includes('/milestones?')?{milestones:[k]}:u.includes('/batch?')?{live_datas:[l]}:u.includes('/game_stats')?p:f;const deliver=()=>o.onload({status:200,responseText:JSON.stringify(data),finalUrl:u});if(window.hold)window.pending.push(deliver);else queueMicrotask(deliver);};
  },{e,f,k,l,p,fox,rv2});
  await page.addScriptTag({content:source});
- const root=page.locator('#rs-kalshi-cbb-ui');await root.locator('.rs-cbb-refresh').waitFor();await page.waitForFunction(()=>!document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh')?.disabled);
+ const root=page.locator('#rs-kalshi-cbb-ui');await root.locator('.rs-cbb-refresh').waitFor();await page.waitForFunction(()=>{const el=document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh');const badge=document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-result-notice');return el&&!el.disabled&&badge&&!['Vinculado','Vinculando evento…'].includes(badge.textContent);});
  const values=()=>page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('[id^="100"]')].filter(e=>'value'in e).map(e=>[e.id,e.value])));
  const update=async()=>{await root.locator('.rs-cbb-refresh').click();await page.waitForFunction(()=>!document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh')?.disabled);};
  return {page,root,errors,values,update};
@@ -63,4 +63,14 @@ for(const opts of [{mismatch:true},{missing:true},{phase:'H1',alreadyFinal:true}
 test('Firefox missing Kalshi PBP permits double partials when triple FT confirmed',async t=>{const {values,update}=await setup(t,{emptyPbp:true});await update();assert.equal((await values())['100-Estado'],'3');});
 test('Firefox delayed response after filter change does not fill stale editor',async t=>{
  const {page,root,values}=await setup(t);const before=await values();await page.evaluate(()=>{window.hold=true;});await root.locator('.rs-cbb-refresh').click();await page.selectOption('#league','NBA');await root.waitFor({state:'detached'});await page.evaluate(()=>{window.hold=false;window.pending.splice(0).forEach(fn=>fn());});await page.waitForTimeout(300);assert.deepEqual(await values(),before);
+});
+
+test('Firefox refresh uses four fresh direct requests and no new schedule queries',async t=>{
+ const {page,update}=await setup(t);
+ const before=await page.evaluate(()=>window.requestDetails.length);
+ await update();
+ const after=await page.evaluate(n=>window.requestDetails.slice(n),before);
+ assert.equal(after.length,4);assert.ok(after.every(x=>x.nocache===true));
+ assert.ok(after.some(x=>x.url.includes('/summary?')));
+ assert.ok(!after.some(x=>/scoreboard\?|scores-segment|\/milestones\?/.test(x.url)));
 });

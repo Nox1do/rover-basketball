@@ -1,4 +1,4 @@
-# Kalshi — CBB foundation (0.0.1)
+# Kalshi — CBB (0.0.2)
 
 Independent project; CBB EF Score is unchanged. This is an identity/build foundation, **not a production score userscript**.
 
@@ -43,3 +43,7 @@ The browser bundle reuses CBB EF Score 0.0.18 compact bar styles and classic/RV2
 ## Guarded field filling
 
 Only an explicit click on refresh fills the selected Rover form. Automatic linking and manual binding never write scores. A final needs complete consistent ESPN and FOX splits plus confirmed Kalshi FT; missing individual Kalshi partials allow ESPN/FOX agreement. Every available disagreement blocks. H1 needs ESPN/FOX confirmed H1 and live Kalshi state, with any available Kalshi H1 agreeing. The writer verifies all original controls, blocks H1 downgrade from final, stages values and dispatches input/change events. Q2=H1, Q4=H2, Q1/Q3=0, OT aggregate, TOT=FT; status 2/3 and Edited=1 on changes. No submit, save or ticket processing. Do not run competing writers together. Browser tests use simulated Rover editors; real environment validation is still required.
+
+## Performance (0.0.2)
+
+Search preloads event identities (5 min cache), indexed by Rover team pair. Selection displays the verified link before score requests complete and reuses final or 15-second preview snapshots. Explicit refresh uses four parallel GETs (ESPN summary, FOX event, Kalshi single-event batch, Kalshi game_stats) without reloading a warm daily schedule. Tampermonkey nocache/revalidate are enabled for fresh requests. Separate preview/fresh single-flight keys prevent preview data from authorizing writes. Console `[Kalshi] Latencia` records per-endpoint and total elapsed time; actual network latency depends on providers. Existing guarded writer is unchanged.

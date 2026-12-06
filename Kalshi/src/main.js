@@ -45,11 +45,12 @@ function notice(row,reverse,write=null){
  return {notice:Object.keys(row.errors).length?'Fuente no disponible':'No iniciado',noticeClass:'is-pre',tooltip:title};
 }
 async function refresh(r,{fresh=false,manual=false,apply=false}={}){
- const token=++seq,ov=getOverride(r),mode=ov?.mode==='manual'?'MANUAL':'AUTO';
+ const token=++seq,ov=getOverride(r),mode=ov?.mode==='manual'?'MANUAL':'AUTO',started=performance.now();
  if(ov?.mode==='disabled'){ui.render(r,{mode:'OFF',fieldClass:'rs-cbb-field-disabled',notice:'AUTO desactivado',rightAction:'auto'});return;}
- ui.render(r,{mode,fieldClass:'rs-cbb-field-loading',notice:'Consultando ESPN, FOX y Kalshi…',busy:true});
+ const warm=current&&signature(current.rover)===signature(r)?current.snapshot:service.peekDay(r.date);
+ if(!warm)ui.render(r,{mode,fieldClass:'rs-cbb-field-loading',notice:'Vinculando evento…',busy:true});
  try{
-  const snapshot=await service.daily(r.date,{fresh});
+  const snapshot=warm??await service.daily(r.date);
   if(!still(r,token))return;
   const candidates=service.candidates(snapshot,r);
   current={snapshot,candidates,rover:r};
@@ -57,13 +58,19 @@ async function refresh(r,{fresh=false,manual=false,apply=false}={}){
   const list=ov?.mode==='manual'?candidates.filter(e=>e.espn.id===ov.id):candidates;
   if(list.length!==1){ui.render(r,{mode,fieldClass:'rs-cbb-field-error',notice:list.length?'Partido ambiguo':'Sin vínculo automático'});return;}
   const event=list[0],reverse=event.rover.away!==r.away.roverCode;
-  const row=await service.scores(snapshot,event);
+  const label=r.away.roverName+' @ '+r.home.roverName+' — ESPN #'+event.espn.id;
+  const base={mode,message:label,eventId:event.espn.id,reverse,fieldClass:mode==='MANUAL'?'rs-cbb-field-manual':''};
+  const cached=service.peekScore(event);
+  if(!apply&&cached){ui.render(r,{...base,...notice(cached,reverse)});console.info('[Kalshi] Vínculo/caché',r.roverEventId,Math.round(performance.now()-started)+' ms');return;}
+  // The link is visible immediately; only explicit writes disable controls.
+  ui.render(r,{...base,notice:apply?'Actualizando resultado…':'Vinculado',noticeClass:'is-pre',busy:apply,tooltip:cached?'Vista anterior disponible; actualización fresca en curso.':'Vínculo verificado por IDs. Consulta de marcadores en curso.'});
+  const row=await service.scores(event,{fresh:apply});
   if(!still(r,token))return;
   let write=null;
   if(apply){const plan=buildResultPlan(r,row);write=plan.ok?applyResultPlan(adapter,plan,()=>still(r,token)):plan;}
   if(!still(r,token))return;
-  const label=r.away.roverName+' @ '+r.home.roverName+' — ESPN #'+event.espn.id;
-  ui.render(r,{mode,message:label,eventId:event.espn.id,reverse,fieldClass:mode==='MANUAL'?'rs-cbb-field-manual':'',...notice(row,reverse,write)});
+  ui.render(r,{...base,...notice(row,reverse,write)});
+  console.info('[Kalshi] Latencia',JSON.stringify({...row.timing,uiMs:Math.round(performance.now()-started)}));
   console.info('[Kalshi] Verificación',r.roverEventId,row,write);
  }catch(e){
   if(still(r,token))ui.render(r,{mode,fieldClass:'rs-cbb-field-error',notice:'No se pudo comparar',noticeClass:'is-error',tooltip:String(e)});
@@ -88,13 +95,20 @@ async function onClick(e){
   setOverride(r,{mode:'manual',id});await refresh(r);
  }
 }
+let preloadKey='';
+function preload(force=false){
+ const day=adapter.getIsoDate();if(!adapter.isCBBView()||!day)return;
+ const key=filter();if(!force&&preloadKey===key)return;preloadKey=key;
+ service.daily(day,{fresh:force}).catch(e=>{if(preloadKey===key)preloadKey='';console.warn('[Kalshi] Cartelera',String(e));});
+}
 function sync(){
  const f=filter();
  if(filterSignature&&f!==filterSignature){adapter.contextGate.dirty=true;searchRequested=false;staleRows=adapter.getEventRows();invalidate();}
  filterSignature=f;
+ if(!adapter.contextGate.dirty)preload();
  if(adapter.contextGate.dirty&&searchRequested){
   const rows=adapter.getEventRows();
-  if(rows.length&&rows.some((row,i)=>row!==staleRows[i])){adapter.contextGate.dirty=false;selection='';}
+  if(rows.length&&rows.some((row,i)=>row!==staleRows[i])){adapter.contextGate.dirty=false;selection='';preload();}
  }
  const r=selected();
  if(!r){if(lastKey||ui.root())invalidate();return;}
@@ -108,7 +122,7 @@ document.addEventListener('click',e=>{
   if(id&&id!==adapter.getEditorEventId()){selection=id;invalidate();}
  }
  const control=e.target.closest('button,input[type="button"],input[type="submit"],a');
- if(control&&!adapter.getEditorContainer()?.contains(control)&&(control.id==='rv2_searchBtn'||/^(SEARCH|BUSCAR)$/i.test((control.value||control.textContent||'').trim()))){searchRequested=true;selection='';}
+ if(control&&!adapter.getEditorContainer()?.contains(control)&&(control.id==='rv2_searchBtn'||/^(SEARCH|BUSCAR)$/i.test((control.value||control.textContent||'').trim()))){searchRequested=true;selection='';invalidate();preload(true);}
 },true);
 document.addEventListener('change',()=>sync(),true);
 setInterval(sync,250);

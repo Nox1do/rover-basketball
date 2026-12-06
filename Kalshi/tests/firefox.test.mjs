@@ -45,7 +45,7 @@ test('original compact bar, selected event, manual guard and no score mutation i
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.setContent('<select id="categoria"><option>BASKETBALL</option><option>FOOTBALL</option></select><label for="league">LEAGUE</label><select id="league"><option>CBB</option><option>NBA</option></select><input id="fecha" name="fecha" value="2026-12-05"><table id="tablaEventos"><tr tkt="100"><td>100</td><td>691 Villanova</td><td>277 Saint Josephs</td><td>05/12/2026</td></tr></table><div id="resEditContainer"><input name="evento[]" value="100"><table><tr><td><input id="100-Estado" value="0"><input id="score" value="17"></td></tr></table></div>');
   await page.evaluate(({e,f,k,l,p,fox})=>{
-   window.GM_xmlhttpRequest=o=>{const u=o.url;const data=u.includes('scoreboard?')?{events:[e]}:u.includes('scores-segment')?fox:u.includes('/milestones?')?{milestones:[k]}:u.includes('/batch?')?{live_datas:[l]}:u.includes('/game_stats')?p:f;queueMicrotask(()=>o.onload({status:200,responseText:JSON.stringify(data),finalUrl:u}));};
+   window.GM_xmlhttpRequest=o=>{const u=o.url;const data=u.includes('scoreboard?')?{events:[e]}:u.includes('/summary?')?{header:{id:e.id,league:{id:'41'},competitions:[{...e.competitions[0],id:e.id,date:e.date,status:e.status}]}}:u.includes('scores-segment')?fox:u.includes('/milestones?')?{milestones:[k]}:u.includes('/batch?')?{live_datas:[l]}:u.includes('/game_stats')?p:f;queueMicrotask(()=>o.onload({status:200,responseText:JSON.stringify(data),finalUrl:u}));};
   },{e,f,k,l,p,fox});
   await page.addScriptTag({content:source});
   const root=page.locator('#rs-kalshi-cbb-ui');

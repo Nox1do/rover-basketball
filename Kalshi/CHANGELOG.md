@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.2
+
+- Preload daily event identity, index by team pair, render links immediately, cache previews and parallelize direct event requests. Fresh writes bypass cached scores and do not share pending preview requests. Add latency telemetry and regression tests.
+
 ## 0.0.1 (foundation)
 
 - Master team crosswalk and validated compact build.

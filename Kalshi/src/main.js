@@ -2,6 +2,7 @@ import {createTeamResolver} from './team-resolver.js';
 import {createRoverAdapter} from './rover-adapter.js';
 import {createRoverUi} from './rover-ui.js';
 import {createBrowserService} from './browser-service.js';
+import {logVerification,scoreText} from './verification-log.js';
 import {buildResultPlan,applyResultPlan,inspectSavedHalves,isCompletedRoverResult} from './result-writer.js';
 
 const resolver=createTeamResolver(__TEAM_MAP__);
@@ -73,7 +74,6 @@ function selected(){
  return r;
 }
 const still=(r,token)=>{const next=selected();return token===seq&&filter()===filterSignature&&next&&signature(next)===signature(r);};
-const scoreText=(v,reverse)=>Array.isArray(v)?(reverse?[v[1],v[0]]:v).join('-'):'—';
 function notice(r,row,reverse,write=null,audit=null){
  const s=row.scores,v=row.verification;
  const text=(f)=>scoreText(s.espn?.[f],reverse);
@@ -241,7 +241,7 @@ async function refresh(r,{manual=false,apply=false}={}){
   }
   render(r,{...base,...notice(r,row,reverse,write,audit)});
   console.info('[Kalshi] Latencia',JSON.stringify({version:__VERSION__,...row.timing,requestMode,uiMs:Math.round(performance.now()-started)}));
-  console.info('[Kalshi] Verificación',r.roverEventId,row,write);
+  logVerification(r,row,reverse,plan,write);
  }catch(e){
   if(still(r,token)){
    ui.clearSavedMarks();

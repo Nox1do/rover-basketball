@@ -512,15 +512,30 @@ for(const mismatch of [false,true])test('Firefox halftime snapshot '+(mismatch?'
  }
 });
 
-test('Firefox keeps a saved H1 visible while Kalshi confirms the final',async t=>{
+test('Firefox shows the saved H1 and logs which source is holding the final',async t=>{
  const saved={'-Estado':2,T1Q2:35,T2Q2:30};
  const {page,root,values,update}=await setup(t,{saved,kalshiFinalPending:true});
  const badge=root.locator('[data-role="result-notice"]');
  assert.equal(await badge.textContent(),'H1 35-30 | Final pendiente');
  assert.match(await badge.getAttribute('title'),/Kalshi: H1 35-30/);
+ await page.evaluate(()=>{
+  window.verificationTables=[];
+  const nativeTable=console.table.bind(console);
+  console.table=rows=>{
+   window.verificationTables.push(structuredClone(rows));
+   nativeTable(rows);
+  };
+ });
  const before=await values();
  await update();
  assert.match(await badge.getAttribute('title'),/Bloqueo: WAITING_FINAL/);
+ const tables=await page.evaluate(()=>window.verificationTables);
+ assert.deepEqual(tables.at(-1),[
+  {Fuente:'ESPN',Estado:'Final confirmado',H1:'35-30',H2:'39-38',OT:'0-0',Final:'74-68',Detalle:'API: STATUS_FINAL'},
+  {Fuente:'FOX',Estado:'Final confirmado',H1:'35-30',H2:'39-38',OT:'0-0',Final:'74-68',Detalle:'API: FINAL'},
+  {Fuente:'Kalshi',Estado:'Final pendiente',H1:'35-30',H2:'—',OT:'—',Final:'—',Detalle:'API: closed'},
+  {Fuente:'Rover',Estado:'En espera',Detalle:'Falta confirmar el marcador final en Kalshi.'}
+ ]);
  assert.deepEqual(await values(),before);
  assert.deepEqual(await page.evaluate(()=>window.fieldEvents),[]);
 });

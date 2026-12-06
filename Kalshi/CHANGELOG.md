@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.16
+
+- Print a verification table in the browser console with provider states, scores and the reason Rover is waiting or blocked.
+
 ## 0.0.15
 
 - Recognize FOX's `HALF` status as halftime and use its first-half line score for verification.

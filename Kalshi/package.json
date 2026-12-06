@@ -1,6 +1,6 @@
 {
   "name": "cbb-kalshi",
-  "version": "0.0.14",
+  "version": "0.0.15",
   "private": true,
   "type": "module",
   "description": "CBB ESPN / FOX / Kalshi userscript with verified releases",

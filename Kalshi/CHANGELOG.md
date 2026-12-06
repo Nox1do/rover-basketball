@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.15
+
+- Recognize FOX's `HALF` status as halftime and use its first-half line score for verification.
+
 ## 0.0.14
 
 - Increase the live scoreboard and clock text size in Rover.

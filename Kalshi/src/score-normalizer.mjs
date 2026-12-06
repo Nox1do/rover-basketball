@@ -60,9 +60,10 @@ export function normalizeEspn(event,match){
 export function normalizeFox(data,match){
   const h=data?.header;requireMatch(match,'fox',h?.id);
   const final=h.eventStatus===3&&/^FINAL(?:\s|\/|$)/i.test(h.statusLine??'');
-  const status=String(h.statusLine??'').toUpperCase();
-  const live=h.eventStatus===1||/HALFTIME|\b[12](?:ST|ND)\b/.test(status);
-  const completed=final?Infinity:/HALFTIME|\b2ND\b/.test(status)?1:0;
+  const status=String(h.statusLine??'').trim().toUpperCase();
+  const halftime=status==='HALF'||status.includes('HALFTIME');
+  const live=h.eventStatus===1||halftime||/\b[12](?:ST|ND)\b/.test(status);
+  const completed=final?Infinity:halftime||/\b2ND\b/.test(status)?1:0;
   const headerCols=data.linescore?.headers?.[0]?.columns??[];
   const cols=new Map();let otCount=0;
   for(const col of headerCols){const label=String(col.text??'').trim().toUpperCase();let n=null;

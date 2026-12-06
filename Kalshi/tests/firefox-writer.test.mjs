@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {firefox} from 'playwright';
-async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null,foxRightSecondHalf=null,livePhase=null,omitEspnClock=false,kalshiHalfBoundary=null,kalshiFinalPending=false}={}){
+async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null,foxRightSecondHalf=null,livePhase=null,omitEspnClock=false,kalshiHalfBoundary=null,kalshiFinalPending=false,foxHalftimeStatus='HALFTIME'}={}){
  const source=await readFile(new URL('../dist/Kalshi.user.js',import.meta.url),'utf8');
  const master=JSON.parse(await readFile(new URL('../data/cbb-team-crosswalk.json',import.meta.url),'utf8'));
  const a=master.teams['691'],h=master.teams['277'],id='401929280',fid='270567',kid='bc7ac172-8b8f-5586-a9ad-4bdbca6b8abb',time='2026-12-06T00:30:00Z';
@@ -17,7 +17,7 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
  if(phase==='H1'){
   e.status={period:1,type:{name:'STATUS_HALFTIME',state:'in',completed:false}};
   for(const c of e.competitions[0].competitors){c.score=String(c.linescores[0].value);c.linescores=c.linescores.slice(0,1);}
-  f.header.eventStatus=1;f.header.statusLine='HALFTIME';f.header.leftTeam.score=35;f.header.rightTeam.score=30;
+  f.header.eventStatus=1;f.header.statusLine=foxHalftimeStatus;f.header.leftTeam.score=35;f.header.rightTeam.score=30;
   for(const row of f.linescore.rows){row.columns[2].text='';row.columns[3].text=row.columns[1].text;}
   l.details.status='halftime';l.details.period=1;l.details.away_points=30;l.details.home_points=35;p.pbp.periods=p.pbp.periods.slice(0,1);
  }
@@ -108,8 +108,8 @@ for(const rv2 of [false,true])test('Firefox '+(rv2?'RV2':'classic')+' explicit f
  assert.equal(v['100-Estado'],'3');assert.equal(v['100-Edited'],'1');
  assert.equal(await page.evaluate(()=>window.submitEvents),0);assert.ok(await page.evaluate(()=>window.requests.every(x=>x==='GET')));assert.ok(await page.evaluate(()=>window.fieldEvents.some(x=>x[0]==='100T1Q2Basq'&&x[1]==='change')));assert.deepEqual(errors,[]);
 });
-test('Firefox H1 fills only Q2 and current total and clears future fields',async t=>{
- const {values,update}=await setup(t,{phase:'H1'});await update();const v=await values();assert.equal(v['100-Estado'],'2');assert.equal(v['100T1TOTBasq'],'35');assert.equal(v['100T2Q2Basq'],'30');assert.equal(v['100T1Q4Basq'],'');assert.equal(v['100T2OTBasq'],'');
+test('Firefox fills H1 and clears future fields when FOX reports HALF',async t=>{
+ const {values,update}=await setup(t,{phase:'H1',foxHalftimeStatus:'HALF'});await update();const v=await values();assert.equal(v['100-Estado'],'2');assert.equal(v['100T1TOTBasq'],'35');assert.equal(v['100T2Q2Basq'],'30');assert.equal(v['100T1Q4Basq'],'');assert.equal(v['100T2OTBasq'],'');
 });
 for(const opts of [{mismatch:true},{missing:true},{phase:'H1',alreadyFinal:true},{lag:true}])test('Firefox blocks writes: '+JSON.stringify(opts),async t=>{
  const {root,values,update}=await setup(t,opts);const before=await values();await update();assert.deepEqual(await values(),before);

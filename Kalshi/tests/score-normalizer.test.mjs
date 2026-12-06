@@ -129,3 +129,25 @@ test('real Vermont game keeps H1 while the source is confirming the final',()=>{
  assert.equal(final.state,'FINAL');
  assert.deepEqual(periods(final),{h1:[20,47],h2:[27,40],ot:[0,0],ft:[47,87]});
 });
+
+test('FOX HALF status confirms the Marist–Iona first-half score',()=>{
+ const game={status:'MATCHED',fox:{id:'267425',away:'152',home:'149'},foxOrder:{awayIndex:0,homeIndex:1}};
+ const response={
+  header:{id:'267425',eventStatus:1,statusLine:'HALF',
+   leftTeam:{uri:'basketball/cbk/teams/152',name:'MRST',score:19},
+   rightTeam:{uri:'basketball/cbk/teams/149',name:'IONA',score:22}},
+  linescore:{headers:[{columns:[{index:0},{index:1,text:'1'},{index:2,text:'2'},{index:3,text:'T'}]}],
+   rows:[['MRST','19','-','19'],['IONA','22','-','22']].map(row=>({columns:row.map((text,index)=>({index,text}))}))}
+ };
+ for(const statusLine of ['HALF',' halftime ','HALFTIME']){
+  response.header.statusLine=statusLine;
+  const result=scores.normalizeFox(response,game);
+  assert.equal(result.state,'LIVE');
+  assert.deepEqual(periods(result),{h1:[19,22],h2:null,ot:null,ft:null});
+ }
+ response.header.statusLine='1ST HALF';
+ assert.equal(scores.normalizeFox(response,game).h1,null);
+ response.header.statusLine='HALF';
+ response.header.rightTeam.score=23;
+ assert.equal(scores.normalizeFox(response,game).h1,null);
+});

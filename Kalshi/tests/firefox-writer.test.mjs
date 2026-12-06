@@ -307,7 +307,8 @@ test('Firefox final reviews H1 and H2 in Rover order and clears the marks only a
   document.getElementById('100-Edited').value='1';
  });
  await update();
- assert.equal(await changed.count(),2);
+ assert.equal(await changed.count(),0);
+ assert.equal(await page.locator('[id="100T1Q4Basq"]').getAttribute('title'),'Título original');
  await page.locator('[id="100-Edited"]').evaluate(field=>field.value='0');
  await update();
  assert.equal(await changed.count(),0);
@@ -382,4 +383,43 @@ test('Firefox changes red to amber, retains the last confirmation and clears the
  assert.equal(await page.locator('.rs-kalshi-saved-difference,.rs-kalshi-saved-pending').count(),0);
  assert.equal(await field.getAttribute('title'),null);
  assert.deepEqual(await page.evaluate(()=>window.fieldEvents),[]);
+});
+
+test('Firefox clears the old red mark when an edited score is rechecked against disagreeing feeds',async t=>{
+ const {page,root,values,update}=await setup(t,{saved:{'-Estado':3,T1Q2:35,T2Q2:30,T1Q4:39,T2Q4:37}});
+ const badge=root.locator('[data-role="result-notice"]');
+ const field=page.locator('[id="100T2Q4Basq"]');
+ await badge.filter({hasText:'Revisar H2 guardado'}).waitFor();
+ assert.match(await field.getAttribute('title'),/Guardado: 37 · Verificado: 38/);
+ await page.evaluate(()=>{
+  document.getElementById('100T2Q4Basq').value='38';
+  document.getElementById('100-Edited').value='1';
+  window.setFoxRightSecondHalf(37);
+ });
+ const before=await values();
+ await update();
+ await badge.filter({hasText:'Fuentes no coinciden'}).waitFor();
+ assert.equal(await page.locator('.rs-kalshi-saved-difference,.rs-kalshi-saved-pending').count(),0);
+ assert.equal(await field.getAttribute('title'),null);
+ assert.deepEqual(await values(),before);
+});
+
+test('Firefox clears a saved-score mark at unlink and retains prior confirmation for the next audit',async t=>{
+ const {page,root,values,update}=await setup(t,{saved:{'-Estado':3,T1Q2:35,T2Q2:30,T1Q4:39,T2Q4:37}});
+ const badge=root.locator('[data-role="result-notice"]');
+ const field=page.locator('[id="100T2Q4Basq"]');
+ await badge.filter({hasText:'Revisar H2 guardado'}).waitFor();
+ assert.match(await field.getAttribute('title'),/Guardado: 37 · Verificado: 38/);
+ const before=await values();
+ await root.locator('[data-kalshi-action="unlink"]').click();
+ await badge.filter({hasText:'AUTO desactivado'}).waitFor();
+ assert.equal(await page.locator('.rs-kalshi-saved-difference,.rs-kalshi-saved-pending').count(),0);
+ assert.equal(await field.getAttribute('title'),null);
+ assert.deepEqual(await values(),before);
+ await page.evaluate(()=>{window.setFoxRightSecondHalf(37);window.advanceClock(6_000);});
+ await root.locator('[data-kalshi-action="auto"]').click();
+ await update();
+ await badge.filter({hasText:'H1 verificado · H2 pendiente'}).waitFor();
+ assert.match(await field.getAttribute('title'),/Última confirmación: 38 · .+ ET/);
+ assert.deepEqual(await values(),before);
 });

@@ -94,7 +94,20 @@ function savedRows(audit){
  });
 }
 
-export function logVerification(rover,row,reverse,plan,write,audit){
+function settlementRow(item){
+ const {period,state,total,finalized,statuses}=item;
+ const rows={
+  unlisted:['Sin mercado','La API no devolvió contratos para este periodo.'],
+  unavailable:['Consulta no disponible','No se pudo confirmar la liquidación.'],
+  finalized:['Liquidado',total+' de '+total+' contratos liquidados.'],
+  partial:['Liquidación parcial',finalized+' de '+total+' contratos liquidados.'],
+  pending:['Liquidación pendiente','Estados de los contratos · '+statuses?.join(', ')]
+ };
+ const [Estado,Detalle]=rows[state];
+ return {Fuente:'Kalshi · Liquidación '+period,Estado,Detalle};
+}
+
+export function logVerification(rover,row,reverse,plan,write,audit,settlement){
  const sources=Object.entries(sourceNames).map(([key,name])=>{
   const score=row.scores[key];
   const error=row.errors[key];
@@ -108,5 +121,5 @@ export function logVerification(rover,row,reverse,plan,write,audit){
    OT:scoreText(score?.ot,reverse),Final:scoreText(score?.ft,reverse),Detalle:notes.filter(Boolean).join(' · ')};
  });
  console.info('[Kalshi] Verificación #'+rover.roverEventId+' · '+rover.away.roverName+' @ '+rover.home.roverName);
- console.table([...sources,...savedRows(audit),{Fuente:'Rover',...roverRow(row,plan,write)}]);
+ console.table([...sources,...settlement.map(settlementRow),...savedRows(audit),{Fuente:'Rover',...roverRow(row,plan,write)}]);
 }

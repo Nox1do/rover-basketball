@@ -1,3 +1,4 @@
+import {readMarketSettlement} from './market-settlement.js';
 import {loadDailyEvents,easternDate} from './daily-events.js';
 import {normalizeEspn,normalizeFox,normalizeKalshi,compareScores,classifyVerification} from './score-normalizer.mjs';
 const FOX_API_KEY='jE7yBJVRNAwdDesMgTzTXUUSx1It41Fq';
@@ -121,5 +122,8 @@ export function createBrowserService(resolver,getJson=requestJson,{now=Date.now,
   })().finally(()=>{if(inflight.get(flightKey)===request)inflight.delete(flightKey);});
   inflight.set(flightKey,request);return request;
  }
- return {daily,peekDay,candidates,peekScore,scores};
+ function settlement(event,{fresh=false}={}){
+  return readMarketSettlement(event?.status==='MATCHED'?event.kalshi?.ticker:null,url=>readProvider(url,fresh));
+ }
+ return {daily,peekDay,candidates,peekScore,scores,settlement};
 }

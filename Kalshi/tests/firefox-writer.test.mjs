@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {firefox} from 'playwright';
-async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null,foxRightSecondHalf=null,livePhase=null,omitEspnClock=false,kalshiHalfBoundary=null,kalshiFinalPending=false,foxFinalPending=false,foxHalftimeStatus='HALFTIME'}={}){
+async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null,foxRightSecondHalf=null,livePhase=null,omitEspnClock=false,kalshiHalfBoundary=null,kalshiFinalPending=false,foxFinalPending=false,settlementEvents=[],foxHalftimeStatus='HALFTIME'}={}){
  const source=await readFile(new URL('../dist/Kalshi.user.js',import.meta.url),'utf8');
  const master=JSON.parse(await readFile(new URL('../data/cbb-team-crosswalk.json',import.meta.url),'utf8'));
  const a=master.teams['691'],h=master.teams['277'],id='401929280',fid='270567',kid='bc7ac172-8b8f-5586-a9ad-4bdbca6b8abb',time='2026-12-06T00:30:00Z';
@@ -67,7 +67,7 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
   }
  },saved);
  if(missing)await page.locator('[id="100T2Q4Basq"]').evaluate(e=>e.remove());
- await page.evaluate(({e,f,k,l,p,fox,rv2,holdInitial,polling,identityDelayed,foxRightSecondHalf})=>{
+ await page.evaluate(({e,f,k,l,p,fox,rv2,holdInitial,polling,identityDelayed,foxRightSecondHalf,settlementEvents})=>{
   const realNow=Date.now;
   window.advanceClock=ms=>{Date.now=()=>realNow()+ms;};
   if(!polling)window.setInterval=()=>0;
@@ -81,8 +81,13 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
   window.requests=[];window.submitEvents=0;window.fieldEvents=[];window.hold=holdInitial;window.pending=[];
   document.addEventListener('submit',ev=>{ev.preventDefault();window.submitEvents++;});
   for(const type of ['input','change'])document.addEventListener(type,ev=>window.fieldEvents.push([ev.target.id,type]));
-  window.GM_xmlhttpRequest=o=>{window.requests.push(o.method);window.requestDetails??=[];window.requestDetails.push({url:o.url,nocache:o.nocache});const u=o.url;const data=u.includes('scoreboard?')?{events:[e]}:u.includes('/summary?')?{header:{id:e.id,league:{id:'41'},competitions:[{...e.competitions[0],id:e.id,date:e.date,status:e.status}]}}:u.includes('scores-segment')?fox:u.includes('/milestones?')?{milestones:[k]}:u.includes('/batch?')?{live_datas:[l]}:u.includes('/game_stats')?p:f;const deliver=()=>o.onload({status:200,responseText:JSON.stringify(data),finalUrl:u});if(window.hold)window.pending.push(deliver);else queueMicrotask(deliver);};
- },{e,f,k,l,p,fox,rv2,holdInitial,polling,identityDelayed,foxRightSecondHalf});
+  window.GM_xmlhttpRequest=o=>{
+   if(new URL(o.url).pathname==='/trade-api/v2/events'){
+    queueMicrotask(()=>o.onload({status:200,responseText:JSON.stringify({events:settlementEvents}),finalUrl:o.url}));
+    return;
+   }
+   window.requests.push(o.method);window.requestDetails??=[];window.requestDetails.push({url:o.url,nocache:o.nocache});const u=o.url;const data=u.includes('scoreboard?')?{events:[e]}:u.includes('/summary?')?{header:{id:e.id,league:{id:'41'},competitions:[{...e.competitions[0],id:e.id,date:e.date,status:e.status}]}}:u.includes('scores-segment')?fox:u.includes('/milestones?')?{milestones:[k]}:u.includes('/batch?')?{live_datas:[l]}:u.includes('/game_stats')?p:f;const deliver=()=>o.onload({status:200,responseText:JSON.stringify(data),finalUrl:u});if(window.hold)window.pending.push(deliver);else queueMicrotask(deliver);};
+ },{e,f,k,l,p,fox,rv2,holdInitial,polling,identityDelayed,foxRightSecondHalf,settlementEvents});
  await page.addScriptTag({content:source});
  const root=page.locator('#rs-kalshi-cbb-ui');
  const ready=()=>page.waitForFunction(()=>{const el=document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh');const bar=document.querySelector('#rs-kalshi-cbb-ui');return el&&!el.disabled&&bar?.getAttribute('aria-busy')==='false';});
@@ -515,7 +520,12 @@ for(const mismatch of [false,true])test('Firefox halftime snapshot '+(mismatch?'
 
 for(const foxFinalPending of [false,true])test('Firefox logs the saved H1 and the final separately when '+(foxFinalPending?'FOX and Kalshi are pending':'only Kalshi is pending'),async t=>{
  const saved={'-Estado':2,T1Q2:35,T2Q2:30};
- const {page,root,values,update}=await setup(t,{saved,kalshiFinalPending:!foxFinalPending,foxFinalPending,lag:foxFinalPending});
+ const contract=(series,status)=>({
+  event_ticker:series+'-26DEC05JOESVILL',
+  markets:[{event_ticker:series+'-26DEC05JOESVILL',ticker:series+'-26DEC05JOESVILL-VILL',status}]
+ });
+ const settlementEvents=[contract('KXNCAAMB1H','finalized'),contract('KXNCAAMBGAME','closed')];
+ const {page,root,values,update}=await setup(t,{saved,kalshiFinalPending:!foxFinalPending,foxFinalPending,lag:foxFinalPending,settlementEvents});
  const badge=root.locator('[data-role="result-notice"]');
  assert.equal(await badge.textContent(),foxFinalPending?'H1 pendiente':'H1 35-30 | Final pendiente');
  assert.match(await badge.getAttribute('title'),/Kalshi: H1 35-30/);
@@ -530,6 +540,7 @@ for(const foxFinalPending of [false,true])test('Firefox logs the saved H1 and th
  const before=await values();
  await update();
  assert.match(await badge.getAttribute('title'),/Bloqueo: WAITING_FINAL/);
+ await page.waitForFunction(()=>window.verificationTables.length>0);
  const tables=await page.evaluate(()=>window.verificationTables);
  assert.deepEqual(tables.at(-1),[
   {Fuente:'ESPN',Estado:'Final confirmado',H1:'35-30',H2:'39-38',OT:'0-0',Final:'74-68',Detalle:'API: STATUS_FINAL'},
@@ -537,6 +548,9 @@ for(const foxFinalPending of [false,true])test('Firefox logs the saved H1 and th
    ?{Fuente:'FOX',Estado:'Final pendiente',H1:'—',H2:'—',OT:'—',Final:'—',Detalle:'API: FINAL'}
    :{Fuente:'FOX',Estado:'Final confirmado',H1:'35-30',H2:'39-38',OT:'0-0',Final:'74-68',Detalle:'API: FINAL'},
   {Fuente:'Kalshi',Estado:foxFinalPending?'En vivo':'Final pendiente',H1:'35-30',H2:'—',OT:'—',Final:'—',Detalle:'API: '+(foxFinalPending?'inprogress':'closed')},
+  {Fuente:'Kalshi · Liquidación H1',Estado:'Liquidado',Detalle:'1 de 1 contratos liquidados.'},
+  {Fuente:'Kalshi · Liquidación H2',Estado:'Sin mercado',Detalle:'La API no devolvió contratos para este periodo.'},
+  {Fuente:'Kalshi · Liquidación Final',Estado:'Liquidación pendiente',Detalle:'Estados de los contratos · closed'},
   foxFinalPending
    ?{Fuente:'Rover',Estado:'H1 guardado pendiente',H1:'35-30',Detalle:'Falta confirmar el H1 en FOX.'}
    :{Fuente:'Rover',Estado:'H1 guardado verificado',H1:'35-30',Detalle:'Coincide con el marcador guardado en Rover.'},

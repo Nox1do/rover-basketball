@@ -1,3 +1,4 @@
+import {readMarketSettlement} from '../src/market-settlement.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBrowserService,adaptEspnSummary} from '../src/browser-service.js';
@@ -28,4 +29,40 @@ test('preview in-flight cannot supply fresh write response',async()=>{
 test('one source failure remains missing rather than reusing old data',async()=>{
  let bad=false;const s=createBrowserService(null,async u=>{if(bad&&u.includes('foxsports'))throw Error('offline');return data(u);});
  await s.scores(event);bad=true;const r=await s.scores(event,{fresh:true});assert.equal(r.scores.fox,undefined);assert.equal(r.errors.fox,'offline');assert.equal(r.verification.ft,'INSUFFICIENT');
+});
+
+test('market settlement retains finalized, partial and absent independently of the score feed',async()=>{
+ const suffix='26DEC06UALRARST';
+ const h1='KXNCAAMB1H-'+suffix, h2='KXNCAAMB2HTOTAL-'+suffix, game='KXNCAAMBGAME-'+suffix;
+ const individual=(event_ticker,team,status)=>({event_ticker,ticker:event_ticker+'-'+team,status});
+ const calls=[];
+ const rows=await readMarketSettlement(game,async input=>{
+  const u=new URL(input);
+  calls.push(u);
+  if(u.pathname.endsWith('/events'))return {events:[
+   {event_ticker:h1,markets:[individual(h1,'UALR','finalized'),individual(h1,'ARST','determined')]},
+   {event_ticker:game}
+  ]};
+  assert.equal(u.searchParams.get('event_ticker'),game);
+  return {markets:[individual(game,'ARST','finalized')]};
+ });
+ assert.ok(calls[0].searchParams.get('tickers').split(',').includes(h2));
+ assert.equal(calls[0].searchParams.get('with_nested_markets'),'true');
+ assert.deepEqual(rows,[
+  {period:'H1',state:'partial',total:2,finalized:1,statuses:['determined','finalized']},
+  {period:'H2',state:'unlisted'},
+  {period:'Final',state:'finalized',total:1,finalized:1,statuses:['finalized']}
+ ]);
+});
+
+test('market settlement separates unavailable queries and events with no contracts',async()=>{
+ const ticker='KXNCAAMBGAME-26DEC06UALRARST';
+ const missing=await readMarketSettlement(ticker,async()=>({events:[]}));
+ assert.ok(missing.every(({state})=>state==='unlisted'));
+ const unavailable=await readMarketSettlement(ticker,async()=>{throw Error('Network error');});
+ assert.ok(unavailable.every(({state})=>state==='unavailable'));
+ const foreign=await readMarketSettlement(ticker,async()=>({events:[
+  {event_ticker:ticker,markets:[{event_ticker:'foreign',ticker:'foreign-A',status:'finalized'}]}
+ ]}));
+ assert.equal(foreign.find(({period})=>period==='Final')?.state,'unavailable');
 });

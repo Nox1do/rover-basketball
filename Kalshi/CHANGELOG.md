@@ -12,3 +12,5 @@
 - Add experimental ESPN/FOX/Kalshi period normalizers and read-only score audit with Kalshi batch pagination and bounded requests.
 
 - Integrate corroborated finalized-game PBP continuity and score provenance; classify dual vs triple agreement without publishing results.
+
+- Add original compact CBB EF Score visual shell with isolated DOM/storage, classic/RV2 adapter, and read-only selected-event verification.

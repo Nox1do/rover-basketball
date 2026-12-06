@@ -1,0 +1,451 @@
+// Original CBB EF Score 0.0.18 styles and compact row, isolated IDs.
+const UI_ID='rs-kalshi-cbb-ui';
+const STYLE_ID='rs-kalshi-cbb-style';
+    function escapeHtml(value) {
+        return String(value ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+
+    function installStyles() {
+        if (document.getElementById(STYLE_ID)) {
+            return;
+        }
+
+        const style = document.createElement("style");
+        style.id = STYLE_ID;
+        style.textContent = `
+            #${UI_ID} {
+                box-sizing: border-box;
+                width: 100%;
+                margin: 5px 0 7px 0;
+                padding: 0;
+                border: 0;
+                background: transparent;
+                color: #263238;
+                font-family: Arial, Helvetica, sans-serif;
+                font-size: 15px;
+                line-height: 1.45;
+            }
+
+            #${UI_ID} * { box-sizing: border-box; }
+
+            #${UI_ID} .rs-cbb-link-row {
+                display: flex;
+                align-items: stretch;
+                gap: 5px;
+                width: 100%;
+                min-height: 34px;
+            }
+
+            #${UI_ID} .rs-cbb-label {
+                flex: 0 0 90px;
+                display: flex;
+                flex-direction: column;
+                justify-content: center;
+                align-items: flex-start;
+                padding: 0 3px;
+                color: #006dcc;
+                font-size: 14px;
+                font-weight: 700;
+                line-height: 1.2;
+                text-transform: uppercase;
+                white-space: nowrap;
+            }
+
+            #${UI_ID} .rs-cbb-label-mode {
+                margin-top: 2px;
+                color: #6b7785;
+                font-size: 12px;
+                font-weight: 700;
+            }
+
+            #${UI_ID} .rs-cbb-field {
+                flex: 1 1 auto;
+                min-width: 0;
+                min-height: 34px;
+                display: flex;
+                align-items: center;
+                padding: 4px 8px;
+                border: 1px solid #66bb6a;
+                background: #f7fff7;
+                color: #263238;
+                cursor: default;
+                overflow: hidden;
+                user-select: none;
+            }
+
+            #${UI_ID} .rs-cbb-field-main {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                font-size: 14px;
+                font-weight: 600;
+            }
+
+            #${UI_ID} .rs-cbb-result-notice {
+                display: none;
+                flex: 0 0 auto;
+                margin-left: auto;
+                padding: 2px 7px;
+                border-radius: 3px;
+                white-space: nowrap;
+                font-size: 13px;
+                font-weight: 700;
+                line-height: 1.35;
+            }
+
+            #${UI_ID} .rs-cbb-result-notice.is-live {
+                display: inline-flex;
+                background: #fff3cd;
+                color: #7a5a00;
+                border: 1px solid #e7c968;
+            }
+
+            #${UI_ID} .rs-cbb-result-notice.is-waiting {
+                display: inline-flex;
+                background: #e8f3ff;
+                color: #245b8d;
+                border: 1px solid #a8ccec;
+            }
+
+            #${UI_ID} .rs-cbb-result-notice.is-final {
+                display: inline-flex;
+                background: #e8f5e9;
+                color: #2e7d32;
+                border: 1px solid #81c784;
+            }
+
+            #${UI_ID} .rs-cbb-result-notice.is-pre {
+                display: inline-flex;
+                background: #eef3f6;
+                color: #546e7a;
+                border: 1px solid #b0bec5;
+            }
+
+            #${UI_ID} .rs-cbb-result-notice.is-error {
+                display: inline-flex;
+                background: #fff1f0;
+                color: #a12622;
+                border: 1px solid #e6a09c;
+            }
+
+            #${UI_ID} .rs-cbb-order-notice {
+                display: inline-flex;
+                align-items: center;
+                flex: 0 0 auto;
+                padding: 2px 7px;
+                border: 1px solid #e1a647;
+                border-radius: 3px;
+                background: #fff4dc;
+                color: #8a5a00;
+                font-family: Arial, Helvetica, sans-serif;
+                font-size: 13px;
+                font-weight: 700;
+                line-height: 1.35;
+                cursor: pointer;
+            }
+
+            #${UI_ID} .rs-cbb-order-notice:hover {
+                background: #ffe8b5;
+                text-decoration: underline;
+            }
+
+            #${UI_ID} .rs-cbb-field {
+                gap: 8px;
+            }
+
+            #${UI_ID} .rs-cbb-field-main {
+                flex: 1 1 auto;
+                min-width: 0;
+            }
+
+            #${UI_ID} .rs-cbb-field-loading {
+                border-color: #f0ad4e;
+                background: #fffdf5;
+                color: #7a5a00;
+            }
+
+            #${UI_ID} .rs-cbb-field-manual {
+                border-color: #5bc0de;
+                background: #f5fcff;
+            }
+
+            #${UI_ID} .rs-cbb-field-disabled {
+                border-color: #b0bec5;
+                background: #f5f7f8;
+                color: #607d8b;
+            }
+
+            #${UI_ID} .rs-cbb-field-error {
+                border-color: #d9534f;
+                background: #fff8f8;
+                color: #9d2320;
+            }
+
+            #${UI_ID} .rs-cbb-icon-btn {
+                flex: 0 0 36px;
+                width: 36px;
+                min-width: 36px;
+                min-height: 34px;
+                padding: 0;
+                border: 0;
+                border-radius: 0;
+                color: #fff;
+                font-family: Arial, Helvetica, sans-serif;
+                font-size: 17px;
+                font-weight: 700;
+                line-height: 34px;
+                text-align: center;
+                cursor: pointer;
+            }
+
+            #${UI_ID} .rs-cbb-refresh {
+                background: #9675ce;
+            }
+
+            #${UI_ID} .rs-cbb-edit {
+                background: #03a9f3;
+                font-size: 18px;
+                font-weight: 700;
+            }
+
+            #${UI_ID} .rs-cbb-unlink {
+                background: #f39a7a;
+            }
+
+            #${UI_ID} .rs-cbb-auto-btn {
+                background: #5cb85c;
+                font-size: 13px;
+                font-weight: 700;
+            }
+
+            #${UI_ID} .rs-cbb-icon-btn:hover {
+                filter: brightness(.94);
+            }
+
+            #${UI_ID} button:disabled,
+            #${UI_ID} select:disabled,
+            #${UI_ID} input:disabled {
+                opacity: .55;
+                cursor: wait;
+            }
+
+            #${UI_ID} .rs-cbb-manual-panel {
+                margin: 6px 0 0 95px;
+                padding: 7px;
+                border: 1px solid #cfd8dc;
+                background: #fff;
+            }
+
+            #${UI_ID} .rs-cbb-manual-title {
+                margin-bottom: 5px;
+                color: #455a64;
+                font-size: 14px;
+                font-weight: 700;
+            }
+
+            #${UI_ID} .rs-cbb-meta {
+                color: #607d8b;
+                font-size: 13px;
+                line-height: 1.4;
+                margin-top: 3px;
+                word-break: break-word;
+            }
+
+            #${UI_ID} .rs-cbb-manual-preview {
+                margin-top: 7px;
+                padding: 7px 9px;
+                border: 1px solid #d7e3e8;
+                background: #f8fbfc;
+                font-size: 14px;
+                line-height: 1.45;
+            }
+
+            #${UI_ID} .rs-cbb-manual-preview strong {
+                font-weight: 700;
+            }
+
+            #${UI_ID} .rs-cbb-manual-preview .rs-cbb-rover-line {
+                color: #455a64;
+            }
+
+            #${UI_ID} .rs-cbb-manual-preview .rs-cbb-espn-line {
+                margin-top: 3px;
+                color: #286090;
+                font-weight: 600;
+            }
+
+            #${UI_ID} .rs-cbb-manual-row {
+                display: flex;
+                gap: 5px;
+                align-items: center;
+                flex-wrap: wrap;
+                margin-top: 5px;
+            }
+
+            #${UI_ID} .rs-cbb-manual-row select {
+                flex: 1 1 430px;
+                min-width: 220px;
+                height: 34px;
+                padding: 5px 8px;
+                border: 1px solid #9fb3bf;
+                background: #fff;
+                font-family: Arial, Helvetica, sans-serif;
+                font-size: 14px;
+                font-weight: 500;
+            }
+
+            #${UI_ID} .rs-cbb-manual-row input {
+                width: 170px;
+                height: 34px;
+                padding: 5px 8px;
+                border: 1px solid #9fb3bf;
+                font-family: Arial, Helvetica, sans-serif;
+                font-size: 14px;
+                font-weight: 500;
+            }
+
+            #${UI_ID} .rs-cbb-manual-row button {
+                min-height: 34px;
+                padding: 5px 10px;
+                border: 1px solid #9fb3bf;
+                background: #f7f9fa;
+                color: #37474f;
+                font-family: Arial, Helvetica, sans-serif;
+                font-size: 14px;
+                font-weight: 600;
+                cursor: pointer;
+            }
+
+            #${UI_ID} .rs-cbb-manual-row .rs-cbb-primary {
+                border-color: #5bc0de;
+                background: #f3fbfe;
+                color: #286090;
+            }
+
+            @media (max-width: 780px) {
+                #${UI_ID} .rs-cbb-label {
+                    flex-basis: 72px;
+                }
+                #${UI_ID} .rs-cbb-manual-panel {
+                    margin-left: 77px;
+                }
+            }
+        `;
+
+        document.head.appendChild(style);
+    }
+
+    function compactLinkRow({
+        mode,
+        fieldClass = "",
+        fieldText,
+        title = "",
+        rightAction = "unlink",
+        orderNotice = "",
+        espnEventId = ""
+    }) {
+        const modeText = mode
+            ? `<span class="rs-cbb-label-mode">${escapeHtml(mode)}</span>`
+            : "";
+
+        const rightButton = rightAction === "auto"
+            ? `<button class="rs-cbb-icon-btn rs-cbb-auto-btn" data-kalshi-action="auto" title="Reactivar vínculo automático">AUTO</button>`
+            : `<button class="rs-cbb-icon-btn rs-cbb-unlink" data-kalshi-action="unlink" title="Desvincular / desactivar AUTO">×</button>`;
+
+        const orderBadge = orderNotice && espnEventId
+            ? `<button type="button"
+                       class="rs-cbb-order-notice"
+                       data-kalshi-action="open-espn"
+                       data-kalshi-espn-event-id="${escapeHtml(espnEventId)}"
+                       title="Orden HOME/AWAY invertido entre Rover y ESPN. Clic para abrir el evento en ESPN.">${escapeHtml(orderNotice)}</button>`
+            : "";
+
+        return `
+            <div class="rs-cbb-link-row">
+                <div class="rs-cbb-label">CBB${modeText}</div>
+                <div class="rs-cbb-field ${fieldClass}" title="${escapeHtml(title || "Información del vínculo Kalshi")}">
+                    <span class="rs-cbb-field-main">${fieldText}</span>
+                    ${orderBadge}
+                    <span class="rs-cbb-result-notice" data-role="result-notice"></span>
+                </div>
+                <button class="rs-cbb-icon-btn rs-cbb-refresh" data-kalshi-action="update-result" title="Consultar y verificar las tres fuentes (solo lectura)">↻</button>
+                <button class="rs-cbb-icon-btn rs-cbb-edit" data-kalshi-action="manual-search" title="Editar vínculo ESPN / FOX / Kalshi">✎</button>
+                ${rightButton}
+            </div>
+        `;
+    }
+
+
+export function createRoverUi(adapter,onClick){
+const {getEditorContainer,getRoverViewKind,clean}=adapter;
+    function findUiAnchor(roverEventId) {
+        const container = getEditorContainer();
+
+        if (!container) {
+            return null;
+        }
+
+        const id = String(roverEventId || "");
+
+        if (id) {
+            for (const suffix of ["-Estado", "-Edited"]) {
+                const control = container.querySelector(
+                    `#${CSS.escape(id + suffix)}`
+                );
+
+                const table = control?.closest("table");
+
+                if (table) {
+                    return table.closest(".table-responsive") || table;
+                }
+            }
+
+            const eventTable = [...container.querySelectorAll("table")]
+                .find(table =>
+                    clean(table.innerText).includes(`#${id}`)
+                );
+
+            if (eventTable) {
+                return eventTable.closest(".table-responsive") || eventTable;
+            }
+        }
+
+        return container.querySelector("table") || null;
+    }
+
+
+function root(){return document.getElementById(UI_ID);}
+function remove(){root()?.remove();}
+function mount(rover){
+ installStyles();
+ const container=getEditorContainer();if(!container)return null;
+ let el=root();if(!el||!container.contains(el)){el=document.createElement('div');el.id=UI_ID;el.addEventListener('click',onClick);}
+ el.dataset.roverEventId=rover.roverEventId;el.dataset.roverView=getRoverViewKind();
+ const anchor=findUiAnchor(rover.roverEventId);
+ if(anchor?.parentNode){if(el.nextSibling!==anchor||el.parentNode!==anchor.parentNode)anchor.parentNode.insertBefore(el,anchor);}
+ else if(!el.parentNode)container.appendChild(el);
+ return el;
+}
+function render(rover,{mode='AUTO',message='',notice='',noticeClass='is-pre',fieldClass='',eventId='',reverse=false,busy=false,tooltip='',rightAction='unlink'}={}){
+ const el=mount(rover);if(!el)return;
+ el.innerHTML=compactLinkRow({mode,fieldClass,fieldText:escapeHtml(message||rover.away.roverName+' @ '+rover.home.roverName),title:tooltip||'Kalshi · solo lectura',rightAction,orderNotice:reverse?'Orden invertido':'',espnEventId:eventId});
+ const badge=el.querySelector('[data-role="result-notice"]');
+ if(notice){badge.textContent=notice;badge.classList.add(noticeClass);badge.title=tooltip;}
+ el.querySelectorAll('button').forEach(b=>{b.type='button';b.disabled=busy;});
+}
+function manual(rover,candidates){
+ const el=mount(rover);if(!el)return;
+ el.querySelector('.rs-cbb-manual-panel')?.remove();
+ const panel=document.createElement('div');panel.className='rs-cbb-manual-panel';
+ const options=candidates.length?candidates.map(e=>'<option value="'+escapeHtml(e.espn.id)+'">'+escapeHtml(rover.away.roverName+' @ '+rover.home.roverName+' — ESPN #'+e.espn.id)+'</option>').join(''):'<option value="">No se encontraron candidatos verificados</option>';
+ panel.innerHTML='<div><strong>Vinculación manual</strong></div><div class="rs-cbb-meta">Eventos verificados de '+escapeHtml(rover.date)+'. MANUAL tiene prioridad hasta pulsar AUTO.</div><div class="rs-cbb-manual-row"><select data-role="manual-select">'+options+'</select><button class="rs-cbb-primary" data-kalshi-action="manual-save" '+(candidates.length?'':'disabled')+'>Vincular seleccionado</button></div><div class="rs-cbb-manual-preview" data-role="manual-preview">Solo se aceptan equipos y fecha coincidentes.</div><div class="rs-cbb-manual-row"><input data-role="manual-id" inputmode="numeric" placeholder="ESPN Event ID"><button data-kalshi-action="manual-id-save">Vincular ID</button><button data-kalshi-action="manual-cancel">Cancelar</button></div>';
+ panel.querySelectorAll('button').forEach(b=>b.type='button');
+ el.appendChild(panel);
+}
+return {root,remove,render,manual};
+}

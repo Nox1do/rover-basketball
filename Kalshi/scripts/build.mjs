@@ -14,15 +14,20 @@ const master = JSON.parse(await read('data/cbb-team-crosswalk.json'));
 const compact = compactCrosswalk(master);
 const header = [
   '// ==UserScript==',
-  '// @name         Kalshi (foundation)',
+  '// @name         Kalshi',
   '// @namespace    https://roversport.net/',
   '// @version      ' + version,
-  '// @description  CBB identity foundation; no results or publishing.',
+  '// @description  CBB ESPN / FOX / Kalshi score verification; read-only preview.',
   '// @match        https://www.roversport.net/adm/es/*',
   '// @match        https://roversport.net/adm/es/*',
   '// @match        https://www.roversport.lol/adm/es/*',
   '// @match        https://roversport.lol/adm/es/*',
-  '// @grant        none',
+  '// @grant        GM_xmlhttpRequest',
+  '// @grant        GM.xmlHttpRequest',
+  '// @grant        unsafeWindow',
+  '// @connect      site.api.espn.com',
+  '// @connect      api.foxsports.com',
+  '// @connect      api.elections.kalshi.com',
   '// @noframes',
   '// @run-at       document-idle',
   '// ==/UserScript==',
@@ -40,7 +45,7 @@ const result = await build({
   legalComments: 'none',
   charset: 'utf8',
   banner: { js: header },
-  define: { __TEAM_MAP__: JSON.stringify(compact), __VERSION__: JSON.stringify(version) },
+  define: { __TEAM_MAP__: JSON.stringify(compact), __TEAM_NAMES__: JSON.stringify(Object.fromEntries(Object.values(master.teams).map(t=>[t.rover_code,t.rover_name]))), __VERSION__: JSON.stringify(version) },
   write: false,
 });
 await mkdir(new URL('dist/', root), { recursive: true });

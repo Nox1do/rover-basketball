@@ -35,3 +35,7 @@ Run `npm run check:scores -- 2026-12-05 > audit-2026-12-05.json` from Kalshi wit
 ### Finalized Kalshi PBP recovery
 
 The normalizer now accepts corroborated cross-period cumulative scores for finalized games only. It records per-field evidence (`PBP_END`, `PBP_CONTINUITY`, `PBP_DIFFERENCE`, `FINAL_MINUS_H1_AND_OT`, `FINAL_MINUS_REGULATION`, `NO_OVERTIME`, `LIVE_DATA_FINAL`). Incomplete evidence remains null. `verification` labels distinguish triple agreement, ESPN/FOX agreement, disagreement and insufficient evidence; they are not publication authorization. Settlement reconstruction remains an optional research script because coverage is limited and settlement sources may overlap with ESPN. No automatic market queries are added to the score adapter.
+
+## Rover preview
+
+The browser bundle reuses CBB EF Score 0.0.18 compact bar styles and classic/RV2 identity adapter. It reads only the selected event, uses a short daily cache, exposes the three scores in the tooltip and console, and isolates manual/disabled overrides. The refresh button is read-only; there are no writes to score inputs, no submit, and no automatic publication. A manual ID must match the verified date and teams. Use only the preview artifact until the write workflow has been explicitly tested and approved.

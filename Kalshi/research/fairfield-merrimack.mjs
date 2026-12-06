@@ -29,7 +29,7 @@ for(let page=0;page<8;page++){
  for(const m of list){
   const ticker=m.details?.main_game_event_ticker??m.related_event_tickers?.find(t=>t.startsWith('KXNCAAMBGAME-'));
   if(m.start_date>=from&&m.start_date<to&&ticker&&/^KXNCAAMBGAME-26DEC0[56]/.test(ticker)){
-   catalog.set(m.id,{id:m.id,title:m.title,ticker,start:m.start_date,related:m.related_event_tickers??[]});
+   catalog.set(m.id,{id:m.id,title:m.title,ticker,start:m.start_date,away:m.details?.away_team_id,home:m.details?.home_team_id,related:m.related_event_tickers??[]});
   }
  }
  cursor=r.data.cursor;
@@ -45,7 +45,7 @@ const fixtures=[...catalog.values()].filter(m=>{
  return s?.status==='closed'&&Number(s.period)>=2&&/^(?:0|00):00$/.test(s.period_remaining_time??'');
 });
 if(fixtures.length<20)throw Error('Expected at least 20 closed scoreboards, found '+fixtures.length);
-out('AUDIT_COHORT',{from,to,dates:[...new Set(results.map(x=>x.date))],catalog:catalog.size,scoreboards:boards.size,closed:fixtures.length});
+out('AUDIT_COHORT',{from,to,missingTeamIds:fixtures.filter(m=>!m.away||!m.home).length,dates:[...new Set(results.map(x=>x.date))],catalog:catalog.size,scoreboards:boards.size,closed:fixtures.length});
 const series=[
  'GAME','SPREAD','TOTAL','1H','1HWINNER','1HSPREAD','1HTOTAL','1HTEAMTOTAL','HTEAMTOTAL',
  '2H','2HSPREAD','2HTOTAL','2HTEAMTOTAL'
@@ -91,7 +91,16 @@ for(const batch of chunks(fixtures,5)){
   const periods=(stats.data.pbp?.periods??[]).filter(p=>p.events?.length).map(p=>p.period_number).sort((a,b)=>a-b);
   const found=product=>marketStatus.has(m.ticker.replace('KXNCAAMBGAME','KXNCAAMB'+product));
   const h1Markets=halves.h1.filter(found),h2Markets=halves.h2.filter(found);
-  const normalized=normalizeKalshi(live,stats.data,{status:'MATCHED',kalshi:{id:m.id},kalshiOrder:{awayIndex:0,homeIndex:1}});
+  if(!m.away||!m.home)throw Error('Missing Kalshi team IDs for '+m.ticker);
+  const normalized=normalizeKalshi(live,stats.data,{status:'MATCHED',kalshi:{id:m.id,away:m.away,home:m.home},kalshiOrder:{awayIndex:0,homeIndex:1}});
+  if(periods.includes(1)&&periods.includes(2)&&!normalized.h2){
+   const edge=(play)=>play&&[play.clock,play.away_points,play.home_points,play.event_type,play.attribution===m.away?'away':play.attribution===m.home?'home':null];
+   const framing=(stats.data.pbp?.periods??[]).slice().sort((a,b)=>a.period_number-b.period_number).map(p=>{
+    const ps=(p.events??[]).filter(x=>Number.isSafeInteger(x.sequence)&&Number.isInteger(x.away_points)&&Number.isInteger(x.home_points)).sort((a,b)=>a.sequence-b.sequence);
+    return [p.period_number,edge(ps[0]),edge(ps.at(-1))];
+   });
+   out('AUDIT_BOUNDARIES',{title:m.title,ticker:m.ticker,framing,ft:normalized.ft,h1:normalized.h1,h1Markets});
+  }
   return {title:m.title,ticker:m.ticker,provider:s.provider??'unknown',h1Markets,h2Markets,periods,status:normalized.state,
    fullMarkets:['GAME','SPREAD','TOTAL'].filter(found),statusHttp:stats.status,pending:s.result_pending===true,
    ft:normalized.ft,h1:normalized.h1,h2:normalized.h2,issue:normalized.issue,evidence:normalized.evidence};

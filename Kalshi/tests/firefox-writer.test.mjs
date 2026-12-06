@@ -446,7 +446,17 @@ for(const [period,clock,score,expected,reversed,halftime,omitEspnClock] of [
  const badge=root.locator('[data-role="result-notice"]');
  assert.equal(await badge.textContent(),expected);
  assert.equal(await badge.locator('strong.rs-cbb-live-total').textContent(),(reversed?[...score].reverse():score).join('-'));
- assert.equal(await badge.locator('.rs-cbb-live-total').evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(227, 237, 249)');
+ assert.equal(await badge.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(255, 243, 215)');
+ if(period===1&&!halftime){
+  await page.setViewportSize({width:480,height:600});
+  const positions=await badge.evaluate(node=>Array.from(node.children,part=>{
+   const box=part.getBoundingClientRect();
+   return {x:box.x,centerY:box.y+box.height/2};
+  }));
+  assert.equal(positions.length,3);
+  assert.ok(positions.every(({centerY})=>Math.abs(centerY-positions[0].centerY)<1));
+  assert.ok(positions[0].x<positions[1].x&&positions[1].x<positions[2].x);
+ }
  assert.match(await badge.getAttribute('title'),omitEspnClock?/^Kalshi /:/^ESPN /);
  assert.equal((await values())['100-Edited'],'0');
  assert.deepEqual(await page.evaluate(()=>window.fieldEvents),[]);

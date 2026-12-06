@@ -152,28 +152,24 @@ const confirmationTime=new Intl.DateTimeFormat('es-DO',{
             }
 
             #${UI_ID} .rs-cbb-result-notice.rs-cbb-live-score {
-                gap: 5px;
-                padding: 0;
-                border: 0;
-                background: transparent;
-                color: #263238;
-                font-size: 12px;
+                align-items: center;
+                flex-wrap: nowrap;
+                gap: 6px;
+                padding: 3px 8px;
+                border: 1px solid #e9c87f;
+                border-radius: 5px;
+                background: #fff3d7;
+                color: #6e4109;
+                font-size: .77rem;
                 font-variant-numeric: tabular-nums;
                 line-height: 1.12;
             }
 
             #${UI_ID} .rs-cbb-live-period,
-            #${UI_ID} .rs-cbb-live-total,
-            #${UI_ID} .rs-cbb-live-clock {
-                padding: 4px 5px;
-                border-radius: 4px;
-            }
-
-            #${UI_ID} .rs-cbb-live-period { background: #fff3d7; color: #6e4109; }
+            #${UI_ID} .rs-cbb-live-clock { font-size: .66rem; }
             #${UI_ID} .rs-cbb-live-divider { opacity: .66; }
-            #${UI_ID} .rs-cbb-live-extra { font-size: 11px; }
-            #${UI_ID} .rs-cbb-live-total { background: #e3edf9; color: #14365c; font-size: 13px; }
-            #${UI_ID} .rs-cbb-live-clock { background: #fff; color: #465d55; border: 1px solid #ceded5; }
+            #${UI_ID} .rs-cbb-live-extra { font-size: .68rem; }
+            #${UI_ID} .rs-cbb-live-total { font-size: .85rem; }
 
             #${UI_ID} .rs-cbb-result-notice.is-waiting {
                 display: inline-flex;

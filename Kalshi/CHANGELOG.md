@@ -2,7 +2,7 @@
 
 ## 0.0.13
 
-- Show the live period, accumulated score and source clock in the toolbar, with a highlighted score. Keep H1 visible after halftime and label overtime as OT, OT2 and onward.
+- Show the live period, accumulated score and source clock together in a single warm-colored badge. Keep H1 visible after halftime and label overtime as OT, OT2 and onward.
 
 ## 0.0.12
 

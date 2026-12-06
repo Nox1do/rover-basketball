@@ -1,4 +1,4 @@
-# Kalshi — CBB (0.0.10)
+# Kalshi — CBB (0.0.11)
 
 Independent project; CBB EF Score is unchanged. Independent userscript with verified GitHub distribution.
 

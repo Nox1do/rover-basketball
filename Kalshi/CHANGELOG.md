@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.11
+
+- Keep the toolbar neutral during score warnings. Color the status badge and any affected score cells.
+
 ## 0.0.10
 
 - Audit saved halves independently. Mark confirmed differences in red and disputed cells in amber with their source values and any previous confirmation.

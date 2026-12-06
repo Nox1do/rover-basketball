@@ -97,7 +97,11 @@ test('Firefox H1 fills only Q2 and current total and clears future fields',async
  const {values,update}=await setup(t,{phase:'H1'});await update();const v=await values();assert.equal(v['100-Estado'],'2');assert.equal(v['100T1TOTBasq'],'35');assert.equal(v['100T2Q2Basq'],'30');assert.equal(v['100T1Q4Basq'],'');assert.equal(v['100T2OTBasq'],'');
 });
 for(const opts of [{mismatch:true},{missing:true},{phase:'H1',alreadyFinal:true},{lag:true}])test('Firefox blocks writes: '+JSON.stringify(opts),async t=>{
- const {values,update}=await setup(t,opts);const before=await values();await update();assert.deepEqual(await values(),before);
+ const {root,values,update}=await setup(t,opts);const before=await values();await update();assert.deepEqual(await values(),before);
+ if(opts.mismatch){
+  assert.equal(await root.locator('.rs-cbb-field-error').count(),0);
+  assert.equal(await root.locator('.rs-cbb-result-notice.is-error').textContent(),'Fuentes no coinciden');
+ }
 });
 test('Firefox missing Kalshi PBP permits double partials when triple FT confirmed',async t=>{const {values,update}=await setup(t,{emptyPbp:true});await update();assert.equal((await values())['100-Estado'],'3');});
 test('Firefox delayed response after filter change does not fill stale editor',async t=>{
@@ -357,6 +361,8 @@ test('Firefox changes red to amber, retains the last confirmation and clears the
  const badge=root.locator('[data-role="result-notice"]');
  const field=page.locator('[id="100T2Q4Basq"]');
  await badge.filter({hasText:'Revisar H2 guardado'}).waitFor();
+ assert.equal(await root.locator('.rs-cbb-field-error').count(),0);
+ assert.match(await badge.getAttribute('class'),/is-error/);
  assert.match(await field.getAttribute('class'),/rs-kalshi-saved-difference/);
 
  await page.evaluate(()=>window.setFoxRightSecondHalf(37));

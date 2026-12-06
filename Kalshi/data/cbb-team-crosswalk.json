@@ -10,11 +10,18 @@
     "kalshi": {
       "url": "https://api.elections.kalshi.com/trade-api/v2/structured_targets?type=basketball_team&competition=NCAAMB&page_size=2000",
       "catalog_count": 1443
+    },
+    "supplemental_rover_espn": {
+      "path": "CBB/data/rover-espn-team-map.json",
+      "rover_codes": [
+        "924",
+        "958"
+      ]
     }
   },
   "counts": {
-    "rover_teams": 363,
-    "matched": 363,
+    "rover_teams": 365,
+    "matched": 365,
     "unmatched": 0,
     "ambiguous": 0
   },
@@ -6018,6 +6025,27 @@
       },
       "match_method": "normalized_full_name"
     },
+    "924": {
+      "rover_code": "924",
+      "rover_name": "Stephen F. Austin",
+      "espn_id": "2617",
+      "espn_name": "Stephen F. Austin Lumberjacks",
+      "fox_id": "269",
+      "fox_name": "Stephen F. Austin Lumberjacks",
+      "kalshi_id": "302ef488-6100-4b72-aec2-cc70a8685d8d",
+      "kalshi_name": "Stephen F. Austin",
+      "kalshi_abbreviation": "SFA",
+      "kalshi_mascot": "Lumberjacks",
+      "kalshi_conference": "SOUTHLAND",
+      "kalshi_source_ids": {
+        "source_1_id": "1628",
+        "source_2_id": "21130479C711",
+        "source_3_id": "5ef64f01-86ae-4553-9834-c79cc0859eaf",
+        "source_6_id": "7272"
+      },
+      "match_method": "verified_rover_espn_and_fox_event",
+      "fox_source": "https://www.foxsports.com/college-basketball/east-texas-am-lions-vs-stephen-f-austin-lumberjacks-dec-05-2026-game-boxscore-265408"
+    },
     "925": {
       "rover_code": "925",
       "rover_name": "Texas Corpus",
@@ -6657,6 +6685,27 @@
         "source_6_id": "3812"
       },
       "match_method": "normalized_full_name"
+    },
+    "958": {
+      "rover_code": "958",
+      "rover_name": "North Texas",
+      "espn_id": "249",
+      "espn_name": "North Texas Mean Green",
+      "fox_id": "301",
+      "fox_name": "North Texas Mean Green",
+      "kalshi_id": "14ef3ee9-f9a2-4e50-907a-1777fdb8b611",
+      "kalshi_name": "North Texas",
+      "kalshi_abbreviation": "UNT",
+      "kalshi_mascot": "Mean Green",
+      "kalshi_conference": "AAC",
+      "kalshi_source_ids": {
+        "source_1_id": "1541",
+        "source_2_id": "516AA2B88E1E",
+        "source_3_id": "10f450ce-143b-4e46-8bfe-52c644b68b07",
+        "source_6_id": "3829"
+      },
+      "match_method": "verified_rover_espn_and_fox_event",
+      "fox_source": "https://www.foxsports.com/college-basketball/mississippi-valley-state-delta-devils-vs-north-texas-mean-green-dec-06-2026-game-boxscore-265554"
     },
     "959": {
       "rover_code": "959",

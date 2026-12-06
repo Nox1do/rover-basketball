@@ -6,3 +6,5 @@
 - Identity resolution using Rover, ESPN, FOX and Kalshi UUIDs.
 - Safe pair matching independent of provider ordering.
 - Modular esbuild foundation; no score fetching or publishing yet.
+
+- Add exact daily event matching, 113-game real fixture, and 365-team catalog.

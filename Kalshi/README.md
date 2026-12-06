@@ -21,3 +21,9 @@ The compact tuple is [espn_id, fox_id, kalshi_uuid, kalshi_abbreviation], keyed 
 To update teams, edit the canonical JSON, validate it and rebuild. No runtime request for the map. Do not publish/update the userscript until score adapters, event checks, UI and H1/H2/OT/FT validation are implemented and tested.
 
 Documentation: https://esbuild.github.io/api/ ; https://www.tampermonkey.net/documentation.php
+
+## Daily event matching
+
+Run `npm run check:daily -- 2026-12-05` to retrieve ESPN and FOX daily JSON and paginate Kalshi milestones. Exact team identities, Eastern date, unique pair and maximum 45-minute start-time difference are required. The FOX public client key is inherited from CBB EF Score; override with `FOX_API_KEY`. Time differences remain visible. This read-only CLI/module is not yet wired into the Rover UI or browser build.
+
+Kalshi docs: https://docs.kalshi.com/api-reference/milestone/get-milestones

@@ -14,6 +14,11 @@ permissions:
   contents: read
 jobs:
   audit:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        date: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.date) || '["2026-11-25","2026-12-01","2026-12-03","2026-12-04","2026-12-05"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -26,7 +31,7 @@ jobs:
           node-version: '22'
       - name: Run real read-only audit
         env:
-          AUDIT_DATE: ${{ inputs.date || '2026-12-05' }}
+          AUDIT_DATE: ${{ matrix.date }}
         run: |
           mkdir -p audit-output
           set +e
@@ -44,6 +49,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: kalshi-score-audit
+          name: kalshi-score-audit-${{ matrix.date }}
           path: Kalshi/audit-output/
           retention-days: 14

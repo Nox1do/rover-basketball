@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {firefox} from 'playwright';
-async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false}={}){
+async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false}={}){
  const source=await readFile(new URL('../dist/Kalshi.user.js',import.meta.url),'utf8');
  const master=JSON.parse(await readFile(new URL('../data/cbb-team-crosswalk.json',import.meta.url),'utf8'));
  const a=master.teams['691'],h=master.teams['277'],id='401929280',fid='270567',kid='bc7ac172-8b8f-5586-a9ad-4bdbca6b8abb',time='2026-12-06T00:30:00Z';
@@ -32,15 +32,15 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
  const editor='<form id="form"><div id="'+(rv2?'rv2_editor':'resEditContainer')+'"><input type="hidden" name="evento[]" value="100"><input type="hidden" id="100-Edited" value="0"><table><tr><td>'+inputs+'<select id="100-Estado">'+['0','1','2','3','4'].map(v=>'<option value="'+v+'" '+(v===(alreadyFinal?'3':'0')?'selected':'')+'>'+v+'</option>').join('')+'</select></td></tr></table></div></form>';
  await page.setContent(filters+list+editor);
  if(missing)await page.locator('[id="100T2Q4Basq"]').evaluate(e=>e.remove());
- await page.evaluate(({e,f,k,l,p,fox,rv2})=>{
+ await page.evaluate(({e,f,k,l,p,fox,rv2,holdInitial})=>{
   if(rv2){window._rv2_currentEvento='100';window.unsafeWindow=window;}
-  window.requests=[];window.submitEvents=0;window.fieldEvents=[];window.hold=false;window.pending=[];
+  window.requests=[];window.submitEvents=0;window.fieldEvents=[];window.hold=holdInitial;window.pending=[];
   document.getElementById('form').addEventListener('submit',ev=>{ev.preventDefault();window.submitEvents++;});
   for(const type of ['input','change'])document.addEventListener(type,ev=>window.fieldEvents.push([ev.target.id,type]));
   window.GM_xmlhttpRequest=o=>{window.requests.push(o.method);window.requestDetails??=[];window.requestDetails.push({url:o.url,nocache:o.nocache});const u=o.url;const data=u.includes('scoreboard?')?{events:[e]}:u.includes('/summary?')?{header:{id:e.id,league:{id:'41'},competitions:[{...e.competitions[0],id:e.id,date:e.date,status:e.status}]}}:u.includes('scores-segment')?fox:u.includes('/milestones?')?{milestones:[k]}:u.includes('/batch?')?{live_datas:[l]}:u.includes('/game_stats')?p:f;const deliver=()=>o.onload({status:200,responseText:JSON.stringify(data),finalUrl:u});if(window.hold)window.pending.push(deliver);else queueMicrotask(deliver);};
- },{e,f,k,l,p,fox,rv2});
+ },{e,f,k,l,p,fox,rv2,holdInitial});
  await page.addScriptTag({content:source});
- const root=page.locator('#rs-kalshi-cbb-ui');await root.locator('.rs-cbb-refresh').waitFor();await page.waitForFunction(()=>{const el=document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh');const badge=document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-result-notice');return el&&!el.disabled&&badge&&!['Vinculado','Vinculando evento…'].includes(badge.textContent);});
+ const root=page.locator('#rs-kalshi-cbb-ui');await root.locator('.rs-cbb-refresh').waitFor();if(!holdInitial)await page.waitForFunction(()=>{const el=document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh');const bar=document.querySelector('#rs-kalshi-cbb-ui');return el&&!el.disabled&&bar?.getAttribute('aria-busy')==='false';});
  const values=()=>page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('[id^="100"]')].filter(e=>'value'in e).map(e=>[e.id,e.value])));
  const update=async()=>{await root.locator('.rs-cbb-refresh').click();await page.waitForFunction(()=>!document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh')?.disabled);};
  return {page,root,errors,values,update};
@@ -73,4 +73,41 @@ test('Firefox refresh uses four fresh direct requests and no new schedule querie
  assert.equal(after.length,4);assert.ok(after.every(x=>x.nocache===true));
  assert.ok(after.some(x=>x.url.includes('/summary?')));
  assert.ok(!after.some(x=>/scoreboard\?|scores-segment|\/milestones\?/.test(x.url)));
+});
+
+test('Firefox compact animated spinner replaces linking, preview and refresh text',async t=>{
+ const {page,root,values}=await setup(t,{holdInitial:true});
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ const spinner=root.locator('.rs-cbb-spinner'),badge=root.locator('[data-role="result-notice"]');
+ await spinner.waitFor({state:'visible'});
+ assert.equal(await badge.getAttribute('aria-label'),'Vinculando evento');
+ assert.equal(await badge.textContent(),'');
+ assert.equal(await spinner.evaluate(e=>getComputedStyle(e).animationName),'rs-kalshi-spin');
+ assert.equal(await root.getAttribute('aria-busy'),'true');
+ assert.equal(await root.locator('.rs-cbb-refresh').isDisabled(),true);
+ await page.evaluate(()=>window.pending.splice(0).forEach(fn=>fn()));
+ await page.waitForFunction(()=>document.querySelector('#rs-kalshi-cbb-ui [data-role="result-notice"]')?.getAttribute('aria-label')==='Consultando marcadores');
+ assert.equal(await badge.textContent(),'');
+ assert.equal(await root.locator('.rs-cbb-refresh').isDisabled(),false);
+ await page.waitForFunction(()=>window.pending.length===4);
+ await page.evaluate(()=>{window.hold=false;window.pending.splice(0).forEach(fn=>fn());});
+ await badge.filter({hasText:'Final 74-68'}).waitFor();
+ assert.equal(await spinner.count(),0);
+ assert.equal(await root.getAttribute('aria-busy'),'false');
+ const before=await values();
+ await page.evaluate(()=>{window.hold=true;});
+ await root.locator('.rs-cbb-refresh').click();
+ await spinner.waitFor({state:'visible'});
+ assert.equal(await badge.getAttribute('aria-label'),'Actualizando resultado');
+ assert.equal(await badge.textContent(),'');
+ assert.equal(await root.locator('.rs-cbb-refresh').isDisabled(),true);
+ assert.deepEqual(await values(),before);
+ await page.emulateMedia({reducedMotion:'reduce'});
+ assert.equal(await spinner.evaluate(e=>getComputedStyle(e).animationName),'none');
+ await page.waitForFunction(()=>window.pending.length===4);
+ await page.evaluate(()=>{window.hold=false;window.pending.splice(0).forEach(fn=>fn());});
+ await badge.filter({hasText:'Final 74-68'}).waitFor();
+ assert.equal(await spinner.count(),0);
+ assert.equal(await root.getAttribute('aria-busy'),'false');
+ assert.equal((await values())['100-Estado'],'3');
 });

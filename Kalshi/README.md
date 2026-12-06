@@ -1,4 +1,4 @@
-# Kalshi — CBB (0.0.3)
+# Kalshi — CBB (0.0.4)
 
 Independent project; CBB EF Score is unchanged. Independent userscript with verified GitHub distribution.
 
@@ -51,3 +51,7 @@ Search preloads event identities (5 min cache), indexed by Rover team pair. Sele
 ## Installation and automatic updates
 
 Install once from https://raw.githubusercontent.com/Nox1do/rover-basketball/main/Kalshi/dist/Kalshi.user.js in Firefox/Tampermonkey. Keep script updates and automatic installation enabled in Tampermonkey. The stable metadata URL is `dist/Kalshi.meta.js`; the full script is `dist/Kalshi.user.js`. Name and namespace remain stable. For a release, update `VERSION`, `package.json` and `CHANGELOG.md` together, then push main. GitHub Actions runs unit tests, builds, checks syntax and executes Firefox tests. A separate write-permission job publishes only the tested artifact on main; it rejects downgrades and modified already-published versions, preserves `versions/Kalshi-vX.Y.Z.user.js`, and pushes without force. Pull requests cannot publish. To verify a checkout: `npm run check:release`. No change to score logic in 0.0.3.
+
+## Loading indicator (0.0.4)
+
+The compact result badge displays a CSS spinner rather than temporary linking, querying or updating text. Accessible labels retain the current operation and reduced-motion preferences are respected. Final scores and errors remain visible after the request resolves. No additional requests or artificial delay.

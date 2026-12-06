@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.4
+
+- Replace transient linking, preview and update text with a compact animated CSS spinner. Keep the verified result and error messages, existing controls, accessibility labels and reduced-motion support. No networking or score-writing changes.
+
 ## 0.0.3
 
 - Add stable Tampermonkey update/download URLs, immutable version archives and automatic GitHub publication gated by unit and Firefox tests. No change to score verification or writing logic.

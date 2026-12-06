@@ -48,7 +48,7 @@ async function refresh(r,{fresh=false,manual=false,apply=false}={}){
  const token=++seq,ov=getOverride(r),mode=ov?.mode==='manual'?'MANUAL':'AUTO',started=performance.now();
  if(ov?.mode==='disabled'){ui.render(r,{mode:'OFF',fieldClass:'rs-cbb-field-disabled',notice:'AUTO desactivado',rightAction:'auto'});return;}
  const warm=current&&signature(current.rover)===signature(r)?current.snapshot:service.peekDay(r.date);
- if(!warm)ui.render(r,{mode,fieldClass:'rs-cbb-field-loading',notice:'Vinculando evento…',busy:true});
+ if(!warm)ui.render(r,{mode,fieldClass:'rs-cbb-field-loading',loading:'Vinculando evento',busy:true});
  try{
   const snapshot=warm??await service.daily(r.date);
   if(!still(r,token))return;
@@ -63,7 +63,7 @@ async function refresh(r,{fresh=false,manual=false,apply=false}={}){
   const cached=service.peekScore(event);
   if(!apply&&cached){ui.render(r,{...base,...notice(cached,reverse)});console.info('[Kalshi] Vínculo/caché',r.roverEventId,Math.round(performance.now()-started)+' ms');return;}
   // The link is visible immediately; only explicit writes disable controls.
-  ui.render(r,{...base,notice:apply?'Actualizando resultado…':'Vinculado',noticeClass:'is-pre',busy:apply,tooltip:cached?'Vista anterior disponible; actualización fresca en curso.':'Vínculo verificado por IDs. Consulta de marcadores en curso.'});
+  ui.render(r,{...base,loading:apply?'Actualizando resultado':'Consultando marcadores',busy:apply,tooltip:cached?'Vista anterior disponible; actualización fresca en curso.':'Vínculo verificado por IDs. Consulta de marcadores en curso.'});
   const row=await service.scores(event,{fresh:apply});
   if(!still(r,token))return;
   let write=null;

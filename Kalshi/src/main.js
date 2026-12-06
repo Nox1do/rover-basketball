@@ -241,7 +241,7 @@ async function refresh(r,{manual=false,apply=false}={}){
   }
   render(r,{...base,...notice(r,row,reverse,write,audit)});
   console.info('[Kalshi] Latencia',JSON.stringify({version:__VERSION__,...row.timing,requestMode,uiMs:Math.round(performance.now()-started)}));
-  logVerification(r,row,reverse,plan,write);
+  logVerification(r,row,reverse,plan,write,audit);
  }catch(e){
   if(still(r,token)){
    ui.clearSavedMarks();

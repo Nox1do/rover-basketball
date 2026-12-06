@@ -61,6 +61,7 @@ function roverRow(row,plan,write){
   return {Estado:'Ya coincide',Detalle:'Rover ya muestra los valores verificados.'};
  }
  const wait=waiting(row,reason);
+ if(reason==='WAITING_FINAL')return {Estado:'Final pendiente',Detalle:wait};
  if(wait)return {Estado:reason==='MISMATCH'?'Bloqueado':'En espera',Detalle:wait};
  if(reason==='ROVER_SAVED_HALVES_MISMATCH'){
   const halves=[...new Set(savedHalves?.differences?.map(change=>change.half))];
@@ -69,18 +70,43 @@ function roverRow(row,plan,write){
  return {Estado:'Bloqueado',Detalle:blockedReasons[reason]??('Motivo: '+reason)};
 }
 
-export function logVerification(rover,row,reverse,plan,write){
+function savedRows(audit){
+ if(!audit)return [];
+ return audit.halves.map(half=>{
+  const cells=audit.cells.filter(cell=>cell.half===half);
+  const saved=cells.map(cell=>cell.saved||'—').join('-');
+  const states=cells.map(cell=>cell.state);
+  let status='verificado',detail='Coincide con el marcador guardado en Rover.';
+  if(states.includes('disputed')){
+   status='en disputa';
+   detail='Las fuentes difieren en el parcial.';
+  }else if(states.includes('difference')){
+   status='por corregir';
+   detail='Parcial verificado '+cells.map(cell=>cell.verified??'—').join('-')+'.';
+  }else if(states.includes('pending')){
+   status='pendiente';
+   const missing=Object.keys(sourceNames).filter(key=>
+    cells.some(cell=>cell.state==='pending'&&cell.sources[key]===null)
+   );
+   detail='Falta confirmar el '+half+(missing.length?' en '+missing.map(key=>sourceNames[key]).join(', '):'')+'.';
+  }
+  return {Fuente:'Rover',Estado:half+' guardado '+status,[half]:saved,Detalle:detail};
+ });
+}
+
+export function logVerification(rover,row,reverse,plan,write,audit){
  const sources=Object.entries(sourceNames).map(([key,name])=>{
   const score=row.scores[key];
   const error=row.errors[key];
-  const status=error?'Error de consulta':score?.issue?'Datos inconsistentes':!score?'Sin datos':
-   score.live?.halftime?'Halftime':key==='espn'&&row.scheduled?'Programado':sourceStates[score.state]??'Sin confirmar';
   const origin=row.sourceStatus?.[key];
+  const foxFinalPending=key==='fox'&&score?.state!=='FINAL'&&/^FINAL(?:\s|\/|$)/i.test(String(origin??'').trim());
+  const status=error?'Error de consulta':score?.issue?'Datos inconsistentes':!score?'Sin datos':
+   foxFinalPending?'Final pendiente':score.live?.halftime?'Halftime':key==='espn'&&row.scheduled?'Programado':sourceStates[score.state]??'Sin confirmar';
   const notes=[origin&&'API: '+origin,error,score?.issue&&(scoreIssues[score.issue]??score.issue),
    key==='kalshi'&&row.errors.kalshiPbp&&'Jugadas: '+row.errors.kalshiPbp];
   return {Fuente:name,Estado:status,H1:scoreText(score?.h1,reverse),H2:scoreText(score?.h2,reverse),
    OT:scoreText(score?.ot,reverse),Final:scoreText(score?.ft,reverse),Detalle:notes.filter(Boolean).join(' · ')};
  });
  console.info('[Kalshi] Verificación #'+rover.roverEventId+' · '+rover.away.roverName+' @ '+rover.home.roverName);
- console.table([...sources,{Fuente:'Rover',...roverRow(row,plan,write)}]);
+ console.table([...sources,...savedRows(audit),{Fuente:'Rover',...roverRow(row,plan,write)}]);
 }

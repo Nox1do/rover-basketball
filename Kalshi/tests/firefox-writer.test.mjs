@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {firefox} from 'playwright';
-async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null,foxRightSecondHalf=null,livePhase=null,omitEspnClock=false,kalshiHalfBoundary=null,kalshiFinalPending=false,foxHalftimeStatus='HALFTIME'}={}){
+async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null,foxRightSecondHalf=null,livePhase=null,omitEspnClock=false,kalshiHalfBoundary=null,kalshiFinalPending=false,foxFinalPending=false,foxHalftimeStatus='HALFTIME'}={}){
  const source=await readFile(new URL('../dist/Kalshi.user.js',import.meta.url),'utf8');
  const master=JSON.parse(await readFile(new URL('../data/cbb-team-crosswalk.json',import.meta.url),'utf8'));
  const a=master.teams['691'],h=master.teams['277'],id='401929280',fid='270567',kid='bc7ac172-8b8f-5586-a9ad-4bdbca6b8abb',time='2026-12-06T00:30:00Z';
@@ -44,6 +44,7 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
  if(mismatch)l.details.home_points+=1;
  if(lag)l.details.status='inprogress';
  if(kalshiFinalPending)l.details.result_pending=true;
+ if(foxFinalPending)f.header.eventStatus=1;
  if(emptyPbp)p.pbp.periods=[];
  const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({timezoneId:'America/Santo_Domingo'}),errors=[],openings=[],corrections=[];
@@ -512,11 +513,11 @@ for(const mismatch of [false,true])test('Firefox halftime snapshot '+(mismatch?'
  }
 });
 
-test('Firefox shows the saved H1 and logs which source is holding the final',async t=>{
+for(const foxFinalPending of [false,true])test('Firefox logs the saved H1 and the final separately when '+(foxFinalPending?'FOX and Kalshi are pending':'only Kalshi is pending'),async t=>{
  const saved={'-Estado':2,T1Q2:35,T2Q2:30};
- const {page,root,values,update}=await setup(t,{saved,kalshiFinalPending:true});
+ const {page,root,values,update}=await setup(t,{saved,kalshiFinalPending:!foxFinalPending,foxFinalPending,lag:foxFinalPending});
  const badge=root.locator('[data-role="result-notice"]');
- assert.equal(await badge.textContent(),'H1 35-30 | Final pendiente');
+ assert.equal(await badge.textContent(),foxFinalPending?'H1 pendiente':'H1 35-30 | Final pendiente');
  assert.match(await badge.getAttribute('title'),/Kalshi: H1 35-30/);
  await page.evaluate(()=>{
   window.verificationTables=[];
@@ -532,9 +533,14 @@ test('Firefox shows the saved H1 and logs which source is holding the final',asy
  const tables=await page.evaluate(()=>window.verificationTables);
  assert.deepEqual(tables.at(-1),[
   {Fuente:'ESPN',Estado:'Final confirmado',H1:'35-30',H2:'39-38',OT:'0-0',Final:'74-68',Detalle:'API: STATUS_FINAL'},
-  {Fuente:'FOX',Estado:'Final confirmado',H1:'35-30',H2:'39-38',OT:'0-0',Final:'74-68',Detalle:'API: FINAL'},
-  {Fuente:'Kalshi',Estado:'Final pendiente',H1:'35-30',H2:'—',OT:'—',Final:'—',Detalle:'API: closed'},
-  {Fuente:'Rover',Estado:'En espera',Detalle:'Falta confirmar el marcador final en Kalshi.'}
+  foxFinalPending
+   ?{Fuente:'FOX',Estado:'Final pendiente',H1:'—',H2:'—',OT:'—',Final:'—',Detalle:'API: FINAL'}
+   :{Fuente:'FOX',Estado:'Final confirmado',H1:'35-30',H2:'39-38',OT:'0-0',Final:'74-68',Detalle:'API: FINAL'},
+  {Fuente:'Kalshi',Estado:foxFinalPending?'En vivo':'Final pendiente',H1:'35-30',H2:'—',OT:'—',Final:'—',Detalle:'API: '+(foxFinalPending?'inprogress':'closed')},
+  foxFinalPending
+   ?{Fuente:'Rover',Estado:'H1 guardado pendiente',H1:'35-30',Detalle:'Falta confirmar el H1 en FOX.'}
+   :{Fuente:'Rover',Estado:'H1 guardado verificado',H1:'35-30',Detalle:'Coincide con el marcador guardado en Rover.'},
+  {Fuente:'Rover',Estado:'Final pendiente',Detalle:'Falta confirmar el marcador final en '+(foxFinalPending?'FOX, Kalshi':'Kalshi')+'.'}
  ]);
  assert.deepEqual(await values(),before);
  assert.deepEqual(await page.evaluate(()=>window.fieldEvents),[]);

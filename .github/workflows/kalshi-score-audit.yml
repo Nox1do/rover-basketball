@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        date: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.date) || '["2026-12-03","2026-12-05","2026-11-28","2026-11-25","2026-12-01","2026-12-04","2026-11-24","2026-12-02"]') }}
+        date: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.date) || '["2026-11-24","2026-11-25","2026-11-28","2026-11-30","2026-12-01","2026-12-02","2026-12-03","2026-12-04","2026-12-05"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -42,7 +42,6 @@ jobs:
           cat audit-output/errors.log
           if [ -s audit-output/scores.json ]; then
             node scripts/summarize-audit.mjs audit-output/scores.json | tee -a "$GITHUB_STEP_SUMMARY"
-            node scripts/experiment-settlement-halves.mjs audit-output/scores.json | tee audit-output/settlement.log
           else
             echo "No valid score report produced" | tee -a "$GITHUB_STEP_SUMMARY"
           fi

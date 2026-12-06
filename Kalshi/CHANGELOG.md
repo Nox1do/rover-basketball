@@ -10,3 +10,5 @@
 - Add exact daily event matching, 113-game real fixture, and 365-team catalog.
 
 - Add experimental ESPN/FOX/Kalshi period normalizers and read-only score audit with Kalshi batch pagination and bounded requests.
+
+- Integrate corroborated finalized-game PBP continuity and score provenance; classify dual vs triple agreement without publishing results.

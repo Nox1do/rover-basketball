@@ -17,3 +17,45 @@ test('wrong IDs and inconsistent totals never verify',()=>{assert.throws(()=>sco
 test('comparison distinguishes missing from disagreement',()=>{const a=scores.normalizeEspn(espn,match),b=scores.normalizeFox(fox,match),c=scores.normalizeKalshi(live,{pbp:{}},match);assert.equal(scores.compareScores([a,b,c]).h1,'MISSING');assert.equal(scores.compareScores([a,b,c]).ft,'MATCH');assert.equal(scores.compareScores([a,b,{...c,ft:[75,68]}]).ft,'MISMATCH');});
 test('in-progress second half only confirms first half',()=>{const x=scores.normalizeEspn({...espn,status:{period:2,type:{name:'STATUS_IN_PROGRESS',state:'in',completed:false}}},match);assert.deepEqual(x.h1,[35,30]);assert.equal(x.h2,null);assert.equal(x.ft,null);assert.equal(x.ot,null);});
 test('no reliable boundary in incomplete PBP means unknown first half',()=>{const p=structuredClone(pbp);p.pbp.periods[1].events[0].clock='0:30';const x=scores.normalizeKalshi(live,p,match);assert.equal(x.h1,null);assert.equal(x.h2,null);});
+
+test('final PBP continuity recovers H1 without exact zero and tracks provenance',()=>{
+ const p=structuredClone(pbp);
+ p.pbp.periods[1].events[0].clock='0:02';
+ p.pbp.periods[0].events[1].event_type='rebound';
+ const x=scores.normalizeKalshi(live,p,match);
+ assert.deepEqual(periods(x),expected);
+ assert.equal(x.evidence.h1,'PBP_CONTINUITY');
+ assert.equal(x.evidence.h2,'PBP_CONTINUITY');
+});
+test('first scoring play is subtracted from correct team by UUID',()=>{
+ const p=structuredClone(pbp);
+ p.pbp.periods[1].events[0].clock='0:06';
+ Object.assign(p.pbp.periods[0].events[1],{event_type:'threepointmade',attribution:'vill',home_points:38});
+ const x=scores.normalizeKalshi(live,p,match);
+ assert.deepEqual(x.h1,[35,30]);
+ p.pbp.periods[0].events[1].attribution='joes';
+ assert.equal(scores.normalizeKalshi(live,p,match).h1,null);
+});
+test('continuity rejects unrecognized, conflicting or excessively distant boundary',()=>{
+ for(const change of [{clock:'17:59',event_type:'rebound'},{clock:'19:40',event_type:'unknown'},{clock:'19:40',event_type:'rebound',away_points:31}]){
+  const p=structuredClone(pbp);p.pbp.periods[1].events[0].clock='0:02';Object.assign(p.pbp.periods[0].events[1],change);
+  assert.equal(scores.normalizeKalshi(live,p,match).h1,null);
+ }
+});
+test('experimental continuity is not used for a live game',()=>{
+ const p=structuredClone(pbp);p.pbp.periods[1].events[0].clock='0:02';p.pbp.periods[0].events[1].event_type='rebound';
+ const l={...live,details:{...live.details,status:'inprogress',period_remaining_time:'10:00'}};
+ assert.equal(scores.normalizeKalshi(l,p,match).h1,null);
+});
+test('closed regulation derives H2 from FT minus confirmed H1 if final PBP absent',()=>{
+ const p={pbp:{periods:[pbp.pbp.periods[1]]}};
+ const x=scores.normalizeKalshi(live,p,match);
+ assert.deepEqual(x.h2,[39,38]);assert.equal(x.evidence.h2,'FINAL_MINUS_H1_AND_OT');
+});
+test('verification distinguishes double from triple and disagreement',()=>{
+ const a=scores.normalizeEspn(espn,match),b=scores.normalizeFox(fox,match),c=scores.normalizeKalshi(live,{pbp:{}},match);
+ assert.equal(scores.classifyVerification({espn:a,fox:b,kalshi:c}).h1,'ESPN_FOX_MATCH');
+ assert.equal(scores.classifyVerification({espn:a,fox:b,kalshi:c}).ft,'TRIPLE_MATCH');
+ assert.equal(scores.classifyVerification({espn:a,fox:b,kalshi:{...c,ft:[75,68]}}).ft,'MISMATCH');
+ assert.equal(scores.classifyVerification({kalshi:c}).ft,'INSUFFICIENT');
+});

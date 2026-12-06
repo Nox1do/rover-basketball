@@ -73,17 +73,40 @@ export function normalizeFox(data,match){
   const declared=status.match(/\b(?:(\d+))?OT\b/);const n=declared?Number(declared[1]??1):otCount;
   return fromPeriods(align(rows,match,'fox'),final?'FINAL':live?'LIVE':'UNCONFIRMED',completed,final?2+Math.max(n,otCount):null);
 }
+// Cross-period recovery is restricted to finalized games. The next recorded
+// play must corroborate the previous cumulative score before that play.
+const nonScoring = new Set(['rebound','turnover','twopointmiss','threepointmiss','freethrowmiss','personalfoul','shootingfoul','offensivefoul','officialtimeout','timeout','opentip','jumpball','steal','block','substitution']);
+const scoring = Object.freeze({twopointmade:2,threepointmade:3,freethrowmade:1});
+function clockSeconds(value){
+  const m=String(value??'').match(/^(\d{1,2}):(\d{2})$/);
+  return m&&Number(m[2])<60?Number(m[1])*60+Number(m[2]):null;
+}
+function continuousBoundary(previous,next,match,duration){
+  if(!previous||!next)return false;
+  const a=pair(point(previous.away_points),point(previous.home_points));
+  const b=pair(point(next.away_points),point(next.home_points));
+  const end=clockSeconds(previous.clock),start=clockSeconds(next.clock);
+  if(!a||!b||end===null||start===null||end>120||start>duration||start<duration-120||previous.sequence>=next.sequence)return false;
+  if(nonScoring.has(next.event_type))return eq(a,b);
+  if(!Object.hasOwn(scoring,next.event_type))return false;
+  const side=next.attribution===match.kalshi.away?0:next.attribution===match.kalshi.home?1:-1;
+  if(side<0)return false;
+  b[side]-=scoring[next.event_type];
+  return b[side]>=0&&eq(a,b);
+}
+
 export function normalizeKalshi(live,stats,match){
   requireMatch(match,'kalshi',live?.milestone_id);
   if(live.type!=='basketball_game')throw Error('Wrong milestone type');
   const d=live.details??{},n=Number(d.period),final=d.status==='closed'&&d.result_pending!==true&&d.live_data_delayed!==true&&/^(?:0|00):00$/.test(d.period_remaining_time??'')&&Number.isInteger(n)&&n>=2;
   const active=['inprogress','in_progress','live','halftime'].includes(d.status)&&d.live_data_delayed!==true;
   const out=blank(final?'FINAL':active?'LIVE':'UNCONFIRMED');
+  out.evidence={h1:null,h2:null,ot:null,ft:null};
   if(!final&&!active)return out;
   const order=match.kalshiOrder;if(!order||![0,1].includes(order.awayIndex)||order.homeIndex!==1-order.awayIndex)throw Error('Missing Kalshi orientation');
   const orient=(a,b)=>{const p=pair(point(a),point(b));return p?[p[order.awayIndex],p[order.homeIndex]]:null;};
-  if(final)out.ft=orient(d.away_points,d.home_points);
-  if(final&&n===2){out.ot=[0,0];out.otPeriods=[];}
+  if(final){out.ft=orient(d.away_points,d.home_points);if(out.ft)out.evidence.ft='LIVE_DATA_FINAL';}
+  if(final&&n===2){out.ot=[0,0];out.otPeriods=[];out.evidence.ot='NO_OVERTIME';}
   const periods=new Map();
   for(const p of stats?.pbp?.periods??[]){
     const number=p.period_number;
@@ -91,21 +114,53 @@ export function normalizeKalshi(live,stats,match){
     const events=(p.events??[]).filter(x=>Number.isSafeInteger(x.sequence)&&orient(x.away_points,x.home_points)).sort((a,b)=>a.sequence-b.sequence);
     if(events.length)periods.set(number,{first:events[0],last:events.at(-1)});
   }
-  const ends=new Map([[0,[0,0]]]);
+  const ends=new Map([[0,[0,0]]]), methods=new Map();
   for(let i=1;i<=n;i++){
     const p=periods.get(i);if(!p)continue;
     const last=orient(p.last.away_points,p.last.home_points),next=periods.get(i+1)?.first;
     const closed=final||i<n||(i===1&&d.status==='halftime');
     if(!closed)continue;
     const boundary=/^(?:0|00):00$/.test(p.last.clock??'')||(next&&/^(?:20|5|05):00$/.test(next.clock??'')&&eq(last,orient(next.away_points,next.home_points)))||(final&&i===n&&eq(last,out.ft));
-    if(boundary)ends.set(i,last);
+    if(boundary){ends.set(i,last);methods.set(i,'PBP_END');}
+    else if(final&&i<n&&continuousBoundary(p.last,next,match,i===1?1200:300)){ends.set(i,last);methods.set(i,'PBP_CONTINUITY');}
   }
   if(final&&ends.has(n)&&!eq(ends.get(n),out.ft)){out.issue='PBP_FINAL_MISMATCH';return out;}
   out.h1=ends.get(1)??null;
+  if(out.h1)out.evidence.h1=methods.get(1);
   out.h2=sub(ends.get(2),out.h1);
-  if(final&&n>2){out.ot=sub(out.ft,ends.get(2));const ots=Array.from({length:n-2},(_,i)=>sub(ends.get(i+3),ends.get(i+2)));if(ots.every(Boolean)&&eq(total(ots),out.ot))out.otPeriods=ots;}
+  if(out.h2)out.evidence.h2=methods.get(1)==='PBP_CONTINUITY'||methods.get(2)==='PBP_CONTINUITY'?'PBP_CONTINUITY':'PBP_DIFFERENCE';
+  if(final&&n>2){
+    const regulation=ends.get(2);
+    // A game that advances into overtime must be tied at regulation end.
+    if(regulation&&regulation[0]===regulation[1]){
+      out.ot=sub(out.ft,regulation);
+      if(out.ot)out.evidence.ot=methods.get(2)==='PBP_CONTINUITY'?'PBP_CONTINUITY':'FINAL_MINUS_REGULATION';
+      const ots=Array.from({length:n-2},(_,i)=>sub(ends.get(i+3),ends.get(i+2)));
+      if(ots.every(Boolean)&&eq(total(ots),out.ot))out.otPeriods=ots;
+    }else if(regulation){out.h2=null;out.evidence.h2=null;out.issue='REGULATION_NOT_TIED';}
+  }
+  if(final&&!out.h2&&out.h1&&out.ft&&out.ot&&!out.issue){
+    const regulation=sub(out.ft,out.ot);
+    out.h2=sub(regulation,out.h1);
+    if(out.h2)out.evidence.h2='FINAL_MINUS_H1_AND_OT';
+  }
+  if(final&&out.ft&&out.h1&&!sub(out.ft,out.h1)){
+    out.h1=null;out.h2=null;out.evidence.h1=null;out.evidence.h2=null;out.issue='H1_EXCEEDS_FINAL';
+  }
   return out;
 }
 export function compareScores(sources){
   return Object.fromEntries(fields.map(k=>{const values=sources.map(s=>s?.[k]??null),known=values.filter(Boolean);const different=known.some(v=>!eq(v,known[0]));return [k,different?'MISMATCH':known.length===3&&values.length===3?'MATCH':'MISSING'];}));
+}
+
+/** Agreement labels are informational; never permission to publish. */
+export function classifyVerification({espn,fox,kalshi}={}){
+  return Object.fromEntries(fields.map(field=>{
+    const a=espn?.[field]??null,b=fox?.[field]??null,c=kalshi?.[field]??null;
+    const known=[a,b,c].filter(Boolean);
+    if(known.some(v=>!eq(v,known[0])))return [field,'MISMATCH'];
+    if(a&&b&&c)return [field,'TRIPLE_MATCH'];
+    if(a&&b)return [field,'ESPN_FOX_MATCH'];
+    return [field,'INSUFFICIENT'];
+  }));
 }

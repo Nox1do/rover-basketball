@@ -1,4 +1,4 @@
-import {normalizeEspn,normalizeFox,normalizeKalshi,compareScores} from './score-normalizer.mjs';
+import {normalizeEspn,normalizeFox,normalizeKalshi,compareScores,classifyVerification} from './score-normalizer.mjs';
 const base='https://api.elections.kalshi.com/trade-api/v2/live_data';
 const message=e=>e instanceof Error?e.message:String(e);
 export async function auditScores({events,espnEvents,getJson,foxApiKey,concurrency=4}){
@@ -18,7 +18,7 @@ export async function auditScores({events,espnEvents,getJson,foxApiKey,concurren
     for(;;){
       const i=cursor++;if(i>=events.length)return;
       const event=events[i],scores={},errors={};
-      if(event.status!=='MATCHED'){results[i]={event,scores,errors:{event:event.status},comparison:compareScores([null,null,null])};continue;}
+      if(event.status!=='MATCHED'){results[i]={event,scores,errors:{event:event.status},comparison:compareScores([null,null,null]),verification:classifyVerification({})};continue;}
       const read=async(provider,fn)=>{try{scores[provider]=await fn();}catch(e){errors[provider]=message(e);}};
       await read('espn',()=>normalizeEspn(byEspn.get(event.espn.id),event));
       const k=live.get(event.kalshi.id),scheduled=k?.details?.status==='scheduled';
@@ -32,7 +32,7 @@ export async function auditScores({events,espnEvents,getJson,foxApiKey,concurren
         if(!scheduled){try{stats=await getJson(base+'/milestone/'+encodeURIComponent(event.kalshi.id)+'/game_stats');}catch(e){errors.kalshiPbp=message(e);}}
         return normalizeKalshi(k,stats,event);
       });
-      results[i]={event,scores,errors,comparison:compareScores([scores.espn,scores.fox,scores.kalshi])};
+      results[i]={event,scores,errors,comparison:compareScores([scores.espn,scores.fox,scores.kalshi]),verification:classifyVerification(scores)};
     }
   }
   await Promise.all(Array.from({length:Math.min(concurrency,events.length)},worker));

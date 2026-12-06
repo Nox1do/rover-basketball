@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        date: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.date) || '["2026-12-03","2026-12-05","2026-11-28","2026-11-25","2026-12-01","2026-12-04"]') }}
+        date: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.date) || '["2026-12-03","2026-12-05","2026-11-28","2026-11-25","2026-12-01","2026-12-04","2026-11-24","2026-12-02"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:

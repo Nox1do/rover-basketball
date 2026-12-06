@@ -57,11 +57,22 @@ for(const row of rows){
    const v=confirmed(m);
    if(v===null||v<0||!/^1st Half: Over /i.test(m.title??'')){badTotal=true;continue;}totals.add(v);
   }
+  // Some contracts repeat the absolute margin regardless of team.
+  // Enumerate both signed candidates; eliminate candidates that contradict any settled contract.
+  const spreadRows=[];
   for(const m of results.KXNCAAMB1HSPREAD){
-   const v=confirmed(m),prefix=m.event_ticker+'-',tail=m.ticker.startsWith(prefix)?m.ticker.slice(prefix.length):'';
-   const code=tail.match(/^([A-Z0-9]+?)(\d+)$/)?.[1];
-   const side=code===a.kalshi_abbreviation?1:code===h.kalshi_abbreviation?-1:0;
-   if(v===null||!side||!/wins the 1st half by over /i.test(m.title??'')){badSpread=true;continue;}margins.add(side*v);
+   const v=integer(m.expiration_value),prefix=m.event_ticker+'-',tail=m.ticker.startsWith(prefix)?m.ticker.slice(prefix.length):'';
+   const matches=[a,h].filter(t=>tail.startsWith(t.kalshi_abbreviation)&&/^\d+$/.test(tail.slice(t.kalshi_abbreviation.length)));
+   const side=matches.length===1?(matches[0].kalshi_id===e.away?1:-1):0;
+   if(v===null||!side||!/wins the 1st half by over /i.test(m.title??'')||!['finalized','settled'].includes(m.status)||!['yes','no'].includes(m.result)||m.strike_type!=='greater'||!Number.isFinite(m.floor_strike)||m.floor_strike<0){badSpread=true;continue;}
+   spreadRows.push({v,side,strike:m.floor_strike,yes:m.result==='yes'});
+  }
+  const absValues=new Set(spreadRows.map(m=>Math.abs(m.v)));
+  if(absValues.size===1&&!badSpread){
+   const [d]=absValues;
+   for(const candidate of new Set([d,-d])){
+    if(spreadRows.every(m=>(candidate*m.side>m.strike)===m.yes))margins.add(candidate);
+   }
   }
   if(totals.size===1&&!badTotal)counts.withTotal++;
   if(margins.size===1&&!badSpread)counts.withSpread++;

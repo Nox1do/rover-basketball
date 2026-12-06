@@ -179,7 +179,18 @@ function sync(){
   if(rows.length&&rows.some((row,i)=>row!==staleRows[i])){adapter.contextGate.dirty=false;selection='';preload();}
  }
  const r=selected();
- if(!r){if(lastKey||ui.root())invalidate();return;}
+ if(!r){
+  if(lastKey)invalidate();
+  const rendered=!adapter.contextGate.dirty&&adapter.isCBBView()?adapter.getRenderedRoverEvent():null;
+  if(!mapped(rendered)||(selection&&selection!==rendered.roverEventId)){
+   ui.remove();
+   return;
+  }
+  if(ui.root()?.dataset.roverEventId!==rendered.roverEventId){
+   ui.render(rendered,{fieldClass:'rs-cbb-field-loading',loading:'Vinculando evento',busy:true});
+  }
+  return;
+ }
  const key=signature(r);
  if(lastKey!==key||!ui.root()){lastKey=key;refresh(r);}
 }
@@ -193,6 +204,25 @@ document.addEventListener('click',e=>{
  const control=e.target.closest('button,input[type="button"],input[type="submit"],a');
  if(control&&!adapter.getEditorContainer()?.contains(control)&&(control.id==='rv2_searchBtn'||/^(SEARCH|BUSCAR)$/i.test((control.value||control.textContent||'').trim()))){searchRequested=true;selection='';invalidate();preload(true);}
 },true);
-document.addEventListener('change',()=>sync(),true);
+document.addEventListener('change',sync,true);
+
+// Rover replaces the editor asynchronously after a row click. Observe its
+// markup so the toolbar can mount before the next periodic identity check.
+const roverPanels='#resEditContainer,#rv2_editor,#tablaEventos,#rv2_listContainer';
+const observer=new MutationObserver(records=>{
+ const bar=ui.root();
+ const relevant=records.some(record=>{
+  const target=record.target;
+  if(bar?.contains(target))return false;
+  if(record.type==='attributes'){
+   return target.matches('input[name="evento[]"],tr.rv2-event-row')&&target.closest(roverPanels);
+  }
+  if(target.closest?.(roverPanels))return true;
+  return [...record.addedNodes,...record.removedNodes]
+   .some(node=>node.matches?.(roverPanels)||node.querySelector?.(roverPanels));
+ });
+ if(relevant)sync();
+});
+observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','value']});
 setInterval(sync,250);
 sync();

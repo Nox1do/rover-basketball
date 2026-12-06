@@ -995,6 +995,16 @@ export function createRoverAdapter(teamNames){
             .filter(Boolean);
     }
 
+    function getRenderedRoverEvent() {
+        const id = getRv2EditorHiddenEventId();
+        const container = getEditorContainer();
+        if (!id || container.querySelector(".rv2-empty-state") ||
+            !editorHasEventEvidence(container, id)) return null;
+
+        const event = parseRoverRow(findEventRow(id));
+        return event?.validIdentity && event.roverEventId === id ? event : null;
+    }
+
     function getCurrentRoverEvent() {
         if (!requireCBBView()) {
             return { valid: false, reason: "not_cbb" };
@@ -1104,5 +1114,5 @@ export function createRoverAdapter(teamNames){
     }
 
 
-return {getRoverViewKind,getEventListRoot,getEditorContainer,getEventRows,getEditorEventId,getCurrentRoverEvent,getContextSelect,getDateInput,getIsoDate,isCBBView,parseEventIdFromRow,parseRoverRow,contextGate,clean};
+return {getRoverViewKind,getEventListRoot,getEditorContainer,getEventRows,getEditorEventId,getCurrentRoverEvent,getRenderedRoverEvent,getContextSelect,getDateInput,getIsoDate,isCBBView,parseEventIdFromRow,parseRoverRow,contextGate,clean};
 }

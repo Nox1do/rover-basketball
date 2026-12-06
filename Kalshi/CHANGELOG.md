@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.6
+
+- Mount the results bar as soon as Rover inserts the editor. In RV2, show the loading indicator with controls disabled while the event identity is being confirmed.
+
 ## 0.0.5
 
 - Start fresh ESPN, FOX and Kalshi verification as the selected row opens. Refresh shares the pending request or uses a verified result once within five seconds of the request start.

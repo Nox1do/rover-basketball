@@ -61,3 +61,40 @@ await Promise.allSettled([
  log('MILESTONE_METADATA',{game,sourceId:m.source_id,sourceIds:m.source_ids,details:m.details,related:m.related_event_tickers});
  log('SINGLE_LIVE',{game,data:live});
 }));
+
+const id='bd994f55-2bea-594d-83ef-4f6ab1a92e09';
+const ticker='KXNCAAMBGAME-26DEC06FAIRMRMK';
+const official='https://external-api.kalshi.com/trade-api/v2';
+const optic='https://api.opticodds.com/api/v3';
+const probes={
+ 'live-id':kalshiBase+'/live_data/milestone/'+id,
+ 'live-typed':official+'/live_data/basketball_game/milestone/'+id,
+ 'live-ticker':official+'/live_data/events/'+ticker,
+ 'game-stats-official':official+'/live_data/milestone/'+id+'/game_stats',
+ 'event-metadata':official+'/events/'+ticker+'/metadata',
+ 'event-markets':official+'/events/'+ticker+'?with_nested_markets=true&with_milestones=true',
+ 'market-list':kalshiBase+'/markets?event_ticker='+ticker+'&limit=100',
+ 'related-milestones':kalshiBase+'/milestones?limit=100&related_event_ticker='+ticker,
+ 'half-event':kalshiBase+'/events/KXNCAAMB1H-26DEC06FAIRMRMK',
+ 'optic-results':optic+'/fixtures/results?fixture_id=20261206DD9EF1F3',
+ 'optic-live':optic+'/fixtures/live_stats?fixture_id=20261206DD9EF1F3',
+ 'sidearm-html':'https://merrimackathletics.com/sidearmstats/mbball/summary'
+};
+async function probe(name,url){
+ try{
+  const res=await fetch(url,{signal:AbortSignal.timeout(12_000),headers:{Accept:name==='sidearm-html'?'text/html':'application/json'}});
+  const raw=await res.text();
+  if(name==='sidearm-html'){
+   const scripts=[...raw.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)/gi)].map(m=>m[1]).filter(s=>/live|stats|app|main/i.test(s)).slice(0,14);
+   const hits=[...raw.matchAll(/.{0,35}(?:livestats|api\/|gameid|game_id|scorehub|matchid).{0,65}/gi)].map(m=>m[0]).slice(0,15);
+   log('ROUTE',{name,status:res.status,bytes:raw.length,scripts,hits});return;
+  }
+  let data;
+  try{data=JSON.parse(raw);}catch{log('ROUTE',{name,status:res.status,type:res.headers.get('content-type'),preview:raw.slice(0,350)});return;}
+  if(name==='event-markets'||name==='market-list'){
+   log('ROUTE',{name,status:res.status,keys:Object.keys(data),eventKeys:Object.keys(data.event??{}),markets:(data.event?.markets??data.markets??[]).map(m=>({ticker:m.ticker,status:m.status,result:m.result,settlement_value:m.settlement_value})),milestones:(data.milestones??data.event?.milestones??[]).map(m=>({id:m.id,type:m.type})),structuredTargets:data.event?.structured_targets});return;
+  }
+  log('ROUTE',{name,status:res.status,data:JSON.stringify(data).slice(0,4600)});
+ }catch(e){log('ROUTE',{name,error:e?.cause?.message??String(e)});}
+}
+await Promise.all(Object.entries(probes).map(([name,url])=>probe(name,url)));

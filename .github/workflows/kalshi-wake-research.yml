@@ -1,0 +1,16 @@
+name: Wake Forest Massachusetts halftime research
+on:
+  push:
+    branches:
+      - research/kalshi-wake-umass
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node Kalshi/research/wake-umass.mjs

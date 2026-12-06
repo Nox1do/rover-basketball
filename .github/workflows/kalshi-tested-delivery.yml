@@ -1,0 +1,31 @@
+name: Relay tested Kalshi 0.0.14
+on:
+  push:
+    branches:
+      - delivery/kalshi-0.0.14
+permissions:
+  actions: read
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Read verified preview bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          root='https://api.github.com/repos/Nox1do/rover-basketball'
+          auth="Authorization: Bearer $GH_TOKEN"
+          for attempt in {1..32}; do
+            result=$(curl -fsS -H "$auth" "$root/actions/runs/47687965232/artifacts?name=kalshi-tested")
+            id=$(jq -r '.artifacts[0].id // empty' <<< "$result")
+            if [[ -n "$id" ]]; then break; fi
+            sleep 5
+          done
+          [[ -n "$id" ]]
+          digest=$(jq -r '.artifacts[0].digest | sub("^sha256:"; "")' <<< "$result")
+          curl -fsSL -H "$auth" "$root/actions/artifacts/$id/zip" --output kalshi.zip
+          printf '%s  kalshi.zip\n' "$digest" | sha256sum --check
+          printf 'ARTIFACT_REF %s %s\n' "$id" "$digest"
+          base64 -w 1000 kalshi.zip | awk '{print "KALSHI_ARTIFACT " NR " " $0}'

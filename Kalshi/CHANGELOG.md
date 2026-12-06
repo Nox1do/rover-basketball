@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.10
+
+- Audit saved halves independently. Mark confirmed differences in red and disputed cells in amber with their source values and any previous confirmation.
+
 ## 0.0.9
 
 - Check saved halves automatically when a loaded Rover event has verified scores. Refresh can recheck and still blocks writes on differences.

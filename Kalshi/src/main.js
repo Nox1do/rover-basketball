@@ -74,15 +74,35 @@ function selected(){
 }
 const still=(r,token)=>{const next=selected();return token===seq&&filter()===filterSignature&&next&&signature(next)===signature(r);};
 const scoreText=(v,reverse)=>Array.isArray(v)?(reverse?[v[1],v[0]]:v).join('-'):'—';
-function notice(r,row,reverse,write=null){
+function notice(r,row,reverse,write=null,audit=null){
  const s=row.scores,v=row.verification;
  const text=(f)=>scoreText(s.espn?.[f],reverse);
- const title=['ESPN','FOX','Kalshi'].map(p=>p+': '+['h1','h2','ot','ft'].map(f=>f.toUpperCase()+' '+scoreText(s[p.toLowerCase()]?.[f],reverse)).join(' | ')).concat(Object.entries(v).map(([f,x])=>f.toUpperCase()+': '+x),Object.entries(row.errors).map(([p,e])=>p+': '+e),[write?.ok?(write.changed?'Formulario actualizado. Falta guardar resultados.':write.reviewOnly?'Parciales guardados verificados.':'Rover ya tenía esos valores.'):'No se modificó Rover.',write&&!write.ok?'Bloqueo: '+write.reason:'']).join('\n');
- if(write?.reason==='ROVER_SAVED_HALVES_MISMATCH'){
-  const {differences}=write.savedHalves;
-  const halves=[...new Set(differences.map(x=>x.half))];
-  const changes=differences.map(x=>x.half+' '+(x.team==='T1'?r.away.roverName:r.home.roverName)+' · Guardado '+(x.saved||'vacío')+' → Verificado '+x.verified);
-  return {notice:'Revisar '+halves.join(' y ')+(halves.length>1?' guardados':' guardado'),noticeClass:'is-error',fieldClass:'rs-cbb-field-error',tooltip:[...changes,title].join('\n')};
+ const title=['ESPN','FOX','Kalshi'].map(p=>p+': '+['h1','h2','ot','ft'].map(f=>f.toUpperCase()+' '+scoreText(s[p.toLowerCase()]?.[f],reverse)).join(' | ')).concat(Object.entries(v).map(([f,x])=>f.toUpperCase()+': '+x),Object.entries(row.errors).map(([p,e])=>p+': '+e),[write?.ok?(write.changed?'Formulario actualizado. Falta guardar resultados.':'Rover ya tenía esos valores.'):'No se modificó Rover.',write&&!write.ok?'Bloqueo: '+write.reason:'']).join('\n');
+ if(audit){
+  const differences=[],pending=[],labels=[];
+  for(const half of audit.halves){
+   const cells=audit.cells.filter(cell=>cell.half===half);
+   const waiting=cells.some(cell=>cell.state==='disputed'||cell.state==='pending');
+   const changed=cells.some(cell=>cell.state==='difference');
+   if(waiting)pending.push(half);
+   if(changed)differences.push(half);
+   labels.push(half+(waiting?' pendiente':changed?' por corregir':' verificado'));
+  }
+  const mismatch=Object.values(v).includes('MISMATCH');
+  if(pending.length||differences.length||mismatch){
+   const changes=audit.cells.filter(cell=>cell.state!=='match').map(cell=>{
+    const team=cell.team==='T1'?r.away.roverName:r.home.roverName;
+    return cell.half+' '+team+' · Rover '+(cell.saved||'vacío')+
+     (cell.verified===null?' · Pendiente de confirmar':' · Verificado '+cell.verified);
+   });
+   const allPending=pending.length===audit.halves.length&&
+    audit.cells.every(cell=>cell.state==='pending');
+   const notice=mismatch&&allPending?'Fuentes no coinciden':pending.length||mismatch?
+    [...labels,...(mismatch&&!pending.length?['Fuentes no coinciden']:[])].join(' · '):
+    'Revisar '+differences.join(' y ')+(differences.length>1?' guardados':' guardado');
+   return {notice,noticeClass:pending.length||mismatch?'is-waiting':'is-error',
+    fieldClass:pending.length||mismatch?'':'rs-cbb-field-error',tooltip:[...changes,title].join('\n')};
+  }
  }
  if(write?.reason==='ROVER_UNSAVED_HALVES')return {notice:'Cambios sin guardar · Revisar',noticeClass:'is-waiting',tooltip:title};
  if(write&&!write.ok&&['MISSING_OR_DUPLICATE_CONTROLS','INVALID_CONTROLS','WRITE_REJECTED','EDITOR_CHANGED_DURING_WRITE','ROVER_STATUS_BLOCKED','ROVER_ALREADY_FINAL','EVENT_CHANGED','TEAM_ID_MAPPING_FAILED'].includes(write.reason))return {notice:write.reason==='ROVER_ALREADY_FINAL'?'Rover ya está en final':'No se pudo llenar',noticeClass:'is-error',tooltip:title};
@@ -183,20 +203,24 @@ async function refresh(r,{manual=false,apply=false}={}){
   const row=await pending;
   if(!still(r,token))return;
   const plan=buildResultPlan(r,row);
+  const audit=inspectSavedHalves(adapter,r,row);
   const write=apply?(plan.ok?applyResultPlan(adapter,plan,()=>still(r,token)):plan):null;
-  const result=apply?write:inspectSavedHalves(adapter,plan);
   if(!still(r,token))return;
-  if(result?.savedHalves){
-   const review=result.savedHalves;
-   ui.showSavedDifferences(review.differences);
-   const entry={version:__VERSION__,evento:r.roverEventId,fecha:new Date().toISOString(),origen:apply?'botón':'carga',
-    estado:review.status==='2'?'H1 completado':'Finalizado',revisados:review.halves,diferencias:review.differences};
-   if(review.differences.length)console.warn('[Kalshi] Diferencia guardada',JSON.stringify(entry));
+  if(audit){
+   const checkedAt=new Date();
+   ui.showSavedAudit(audit,checkedAt);
+   const differences=audit.cells.filter(cell=>cell.state==='difference')
+    .map(({id,half,team,saved,verified})=>({id,half,team,saved,verified}));
+   const pending=audit.cells.filter(cell=>cell.state==='disputed'||cell.state==='pending');
+   const entry={version:__VERSION__,evento:r.roverEventId,fecha:checkedAt.toISOString(),origen:apply?'botón':'carga',
+    estado:audit.status==='2'?'H1 completado':'Finalizado',revisados:audit.halves,diferencias:differences,pendientes:pending};
+   if(differences.length)console.warn('[Kalshi] Diferencia guardada',JSON.stringify(entry));
+   else if(pending.length)console.info('[Kalshi] Parciales pendientes',JSON.stringify(entry));
    else console.info('[Kalshi] Parciales guardados verificados',JSON.stringify(entry));
   }else if(write?.ok&&!checkSaved){
-   ui.showSavedDifferences([]);
+   ui.clearSavedMarks();
   }
-  render(r,{...base,...notice(r,row,reverse,result)});
+  render(r,{...base,...notice(r,row,reverse,write,audit)});
   console.info('[Kalshi] Latencia',JSON.stringify({version:__VERSION__,...row.timing,requestMode,uiMs:Math.round(performance.now()-started)}));
   console.info('[Kalshi] Verificación',r.roverEventId,row,write);
  }catch(e){

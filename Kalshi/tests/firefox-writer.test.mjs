@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {firefox} from 'playwright';
-async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null}={}){
+async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null,foxRightSecondHalf=null}={}){
  const source=await readFile(new URL('../dist/Kalshi.user.js',import.meta.url),'utf8');
  const master=JSON.parse(await readFile(new URL('../data/cbb-team-crosswalk.json',import.meta.url),'utf8'));
  const a=master.teams['691'],h=master.teams['277'],id='401929280',fid='270567',kid='bc7ac172-8b8f-5586-a9ad-4bdbca6b8abb',time='2026-12-06T00:30:00Z';
@@ -51,16 +51,22 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
   }
  },saved);
  if(missing)await page.locator('[id="100T2Q4Basq"]').evaluate(e=>e.remove());
- await page.evaluate(({e,f,k,l,p,fox,rv2,holdInitial,polling,identityDelayed})=>{
+ await page.evaluate(({e,f,k,l,p,fox,rv2,holdInitial,polling,identityDelayed,foxRightSecondHalf})=>{
   const realNow=Date.now;
   window.advanceClock=ms=>{Date.now=()=>realNow()+ms;};
   if(!polling)window.setInterval=()=>0;
   if(rv2){window._rv2_currentEvento=identityDelayed?'':'100';window.unsafeWindow=window;}
+  window.setFoxRightSecondHalf=value=>{
+   f.header.rightTeam.score=30+value;
+   f.linescore.rows[1].columns[2].text=String(value);
+   f.linescore.rows[1].columns[3].text=String(30+value);
+  };
+  if(foxRightSecondHalf!==null)window.setFoxRightSecondHalf(foxRightSecondHalf);
   window.requests=[];window.submitEvents=0;window.fieldEvents=[];window.hold=holdInitial;window.pending=[];
   document.addEventListener('submit',ev=>{ev.preventDefault();window.submitEvents++;});
   for(const type of ['input','change'])document.addEventListener(type,ev=>window.fieldEvents.push([ev.target.id,type]));
   window.GM_xmlhttpRequest=o=>{window.requests.push(o.method);window.requestDetails??=[];window.requestDetails.push({url:o.url,nocache:o.nocache});const u=o.url;const data=u.includes('scoreboard?')?{events:[e]}:u.includes('/summary?')?{header:{id:e.id,league:{id:'41'},competitions:[{...e.competitions[0],id:e.id,date:e.date,status:e.status}]}}:u.includes('scores-segment')?fox:u.includes('/milestones?')?{milestones:[k]}:u.includes('/batch?')?{live_datas:[l]}:u.includes('/game_stats')?p:f;const deliver=()=>o.onload({status:200,responseText:JSON.stringify(data),finalUrl:u});if(window.hold)window.pending.push(deliver);else queueMicrotask(deliver);};
- },{e,f,k,l,p,fox,rv2,holdInitial,polling,identityDelayed});
+ },{e,f,k,l,p,fox,rv2,holdInitial,polling,identityDelayed,foxRightSecondHalf});
  await page.addScriptTag({content:source});
  const root=page.locator('#rs-kalshi-cbb-ui');
  const ready=()=>page.waitForFunction(()=>{const el=document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh');const bar=document.querySelector('#rs-kalshi-cbb-ui');return el&&!el.disabled&&bar?.getAttribute('aria-busy')==='false';});
@@ -322,4 +328,52 @@ for(const [options,notice] of [
  await root.locator('[data-role="result-notice"]').filter({hasText:notice}).waitFor();
  assert.deepEqual(await values(),before);
  assert.equal(await page.locator('.rs-kalshi-saved-difference').count(),0);
+});
+
+test('Firefox audits H1 separately and marks only the disputed team in H2 on load',async t=>{
+ const {page,root,values,update}=await setup(t,{foxRightSecondHalf:37,saved:{
+  '-Estado':3,T1Q2:35,T2Q2:30,T1Q4:39,T2Q4:37
+ }});
+ const before=await values();
+ const badge=root.locator('[data-role="result-notice"]');
+ const pending=page.locator('.rs-kalshi-saved-pending');
+ await badge.filter({hasText:'H1 verificado · H2 pendiente'}).waitFor();
+ assert.deepEqual(await pending.evaluateAll(fields=>fields.map(field=>field.id)),['100T2Q4Basq']);
+ assert.match(await pending.getAttribute('title'),/Rover: 37[\s\S]*ESPN 38 · FOX 37 · Kalshi 38/);
+ assert.equal(await pending.evaluate(field=>getComputedStyle(field).backgroundColor),'rgba(236, 169, 21, 0.25)');
+ assert.equal(await page.locator('.rs-kalshi-saved-difference').count(),0);
+ await update();
+ await badge.filter({hasText:'H1 verificado · H2 pendiente'}).waitFor();
+ assert.deepEqual(await values(),before);
+ assert.deepEqual(await page.evaluate(()=>window.fieldEvents),[]);
+});
+
+test('Firefox changes red to amber, retains the last confirmation and clears the mark when Rover agrees',async t=>{
+ const {page,root,values,update}=await setup(t,{saved:{
+  '-Estado':3,T1Q1:0,T1Q2:35,T1Q3:0,T1Q4:39,T1OT:0,T1TOT:74,
+  T2Q1:0,T2Q2:30,T2Q3:0,T2Q4:37,T2OT:0,T2TOT:68
+ }});
+ const before=await values();
+ const badge=root.locator('[data-role="result-notice"]');
+ const field=page.locator('[id="100T2Q4Basq"]');
+ await badge.filter({hasText:'Revisar H2 guardado'}).waitFor();
+ assert.match(await field.getAttribute('class'),/rs-kalshi-saved-difference/);
+
+ await page.evaluate(()=>window.setFoxRightSecondHalf(37));
+ await update();
+ await badge.filter({hasText:'H1 verificado · H2 pendiente'}).waitFor();
+ assert.match(await field.getAttribute('class'),/rs-kalshi-saved-pending/);
+ assert.equal(await page.locator('.rs-kalshi-saved-difference').count(),0);
+ assert.match(await field.getAttribute('title'),/Última confirmación: 38 · .+ ET/);
+ assert.deepEqual(await values(),before);
+
+ await page.evaluate(()=>window.setFoxRightSecondHalf(38));
+ await update();
+ await badge.filter({hasText:'Revisar H2 guardado'}).waitFor();
+ assert.equal(await page.locator('.rs-kalshi-saved-pending').count(),0);
+ await field.evaluate(field=>field.value='38');
+ await update();
+ assert.equal(await page.locator('.rs-kalshi-saved-difference,.rs-kalshi-saved-pending').count(),0);
+ assert.equal(await field.getAttribute('title'),null);
+ assert.deepEqual(await page.evaluate(()=>window.fieldEvents),[]);
 });

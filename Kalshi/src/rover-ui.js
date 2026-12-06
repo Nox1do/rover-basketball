@@ -1,6 +1,10 @@
 // Original CBB EF Score 0.0.18 styles and compact row, isolated IDs.
 const UI_ID='rs-kalshi-cbb-ui';
 const STYLE_ID='rs-kalshi-cbb-style';
+const sourceNames={espn:'ESPN',fox:'FOX',kalshi:'Kalshi'};
+const confirmationTime=new Intl.DateTimeFormat('es-DO',{
+ timeZone:'America/New_York',dateStyle:'short',timeStyle:'medium'
+});
     function escapeHtml(value) {
         return String(value ?? "")
             .replace(/&/g, "&amp;")
@@ -37,6 +41,12 @@ const STYLE_ID='rs-kalshi-cbb-style';
             #rv2_editor .rs-kalshi-saved-difference {
                 background-color: rgba(213, 40, 40, .24) !important;
                 box-shadow: inset 0 0 0 1px rgba(213, 40, 40, .52);
+            }
+
+            #resEditContainer .rs-kalshi-saved-pending,
+            #rv2_editor .rs-kalshi-saved-pending {
+                background-color: rgba(236, 169, 21, .25) !important;
+                box-shadow: inset 0 0 0 1px rgba(175, 118, 0, .55);
             }
 
             #${UI_ID} .rs-cbb-link-row {
@@ -431,27 +441,46 @@ const {getEditorContainer,getRoverViewKind,clean}=adapter;
 
 
 function root(){return document.getElementById(UI_ID);}
-const markedFields=new Map();
-function showSavedDifferences(differences){
- for(const [field,{original,title}] of markedFields){
-  field.classList.remove('rs-kalshi-saved-difference');
+const markedFields=new Map(),lastConfirmed=new Map();
+function clearSavedMarks(){
+ for(const [field,{mark,original,title}] of markedFields){
+  field.classList.remove(mark);
   if(field.getAttribute('title')===title){
    if(original===null)field.removeAttribute('title');
    else field.setAttribute('title',original);
   }
  }
  markedFields.clear();
+}
+function showSavedAudit(audit,checkedAt){
+ clearSavedMarks();
+ if(!audit)return;
  const container=getEditorContainer();
- for(const {id,half,saved,verified} of differences){
+ for(const cell of audit.cells){
+  const {id,half,saved,verified,sources,state}=cell;
+  const previous=lastConfirmed.get(id);
+  if(state==='match'||state==='difference'){
+   lastConfirmed.delete(id);
+   lastConfirmed.set(id,{value:verified,at:checkedAt});
+   if(lastConfirmed.size>400)lastConfirmed.delete(lastConfirmed.keys().next().value);
+  }
+  const hadDifference=previous&&(saved===''||Number(saved)!==Number(previous.value));
+  const pending=state==='disputed'||(state==='pending'&&hadDifference);
+  if(state!=='difference'&&!pending)continue;
   const field=container?.querySelector('#'+CSS.escape(id));
   if(!field)continue;
-  const title=half+' · Guardado: '+(saved||'vacío')+' · Verificado: '+verified;
-  markedFields.set(field,{original:field.getAttribute('title'),title});
-  field.classList.add('rs-kalshi-saved-difference');
+  const mark=pending?'rs-kalshi-saved-pending':'rs-kalshi-saved-difference';
+  const title=pending?[
+   half+' · Pendiente de confirmar · Rover: '+(saved||'vacío'),
+   Object.entries(sources).map(([name,value])=>sourceNames[name]+' '+(value??'sin dato válido')).join(' · '),
+   previous?'Última confirmación: '+previous.value+' · '+confirmationTime.format(previous.at)+' ET':''
+  ].filter(Boolean).join('\n'):half+' · Guardado: '+(saved||'vacío')+' · Verificado: '+verified;
+  markedFields.set(field,{mark,original:field.getAttribute('title'),title});
+  field.classList.add(mark);
   field.setAttribute('title',title);
  }
 }
-function remove(){showSavedDifferences([]);root()?.remove();}
+function remove(){clearSavedMarks();root()?.remove();}
 function mount(rover){
  installStyles();
  const container=getEditorContainer();if(!container)return null;
@@ -522,5 +551,5 @@ function manual(rover,candidates){
  panel.querySelectorAll('button').forEach(b=>b.type='button');
  el.appendChild(panel);
 }
-return {root,remove,render,manual,showSavedDifferences};
+return {root,remove,render,manual,showSavedAudit,clearSavedMarks};
 }

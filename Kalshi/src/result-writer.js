@@ -1,25 +1,27 @@
 // Rover result-field contract from CBB EF Score 0.0.18.
 // This module never submits a form, saves results or processes tickets.
 const fields=['h1','h2','ot','ft'];
+const providers=['espn','fox','kalshi'];
 const validPair=v=>Array.isArray(v)&&v.length===2&&v.every(x=>Number.isSafeInteger(x)&&x>=0);
 const equal=(a,b)=>validPair(a)&&validPair(b)&&a.every((x,i)=>x===b[i]);
 const fail=reason=>({ok:false,reason});
 export const isCompletedRoverResult=status=>status==='2'||status==='3';
 
+const savedPeriods=status=>status==='3'?['H1','H2']:['H1'];
+const roverScoreId=(eventId,half,team)=>eventId+team+(half==='H1'?'Q2':'Q4')+'Basq';
+const sameSavedValue=(saved,verified)=>/^\d+$/.test(saved)&&Number(saved)===Number(verified);
+
 function compareSavedHalves(plan,status,readValue){
- const halves=status==='3'?['H1','H2']:['H1'];
+ const halves=savedPeriods(status);
  const differences=[];
  for(const half of halves){
-  const quarter=half==='H1'?'Q2':'Q4';
   for(const team of ['T1','T2']){
-   const id=plan.eventId+team+quarter+'Basq';
+   const id=roverScoreId(plan.eventId,half,team);
    const value=readValue(id);
    if(typeof value!=='string')return null;
    const saved=value.trim();
    const verified=plan.scoreFields.find(field=>field.id===id).value;
-   if(!/^\d+$/.test(saved)||Number(saved)!==Number(verified)){
-    differences.push({id,half,team,saved,verified});
-   }
+   if(!sameSavedValue(saved,verified))differences.push({id,half,team,saved,verified});
   }
  }
  return {status,halves,differences};
@@ -29,30 +31,68 @@ function savedReview(savedHalves){
  return {ok:true,savedHalves};
 }
 
-export function inspectSavedHalves(adapter,plan){
- if(!plan?.ok||adapter.getEditorEventId()!==plan.eventId)return null;
- const container=adapter.getEditorContainer();
- if(!container)return null;
- const readValue=id=>{
-  const controls=container.querySelectorAll('#'+CSS.escape(id));
-  return controls.length===1?controls[0].value:undefined;
- };
- const status=readValue(plan.statusId);
- if(!isCompletedRoverResult(status)||readValue(plan.editedId)!=='0'||
-    (status==='3'&&plan.phase!=='FINAL'))return null;
- const compared=compareSavedHalves(plan,status,readValue);
- return compared?{...savedReview(compared),reviewOnly:true}:null;
-}
-
-function complete(s){return fields.every(f=>validPair(s?.[f]))&&s.ft.every((x,i)=>x===s.h1[i]+s.h2[i]+s.ot[i]);}
-export function buildResultPlan(rover,row){
+function matchResult(rover,row){
  const id=String(rover?.roverEventId??''),e=row?.event,s=row?.scores;
  if(!rover?.valid||!/^\d+$/.test(id)||e?.status!=='MATCHED'||!s)return fail('EVENT_CHANGED');
  const away=rover.away?.roverCode,home=rover.home?.roverCode;
  if(!away||!home||away===home||!e.rover)return fail('TEAM_ID_MAPPING_FAILED');
  const reverse=e.rover.away===home&&e.rover.home===away;
  if(!reverse&&(e.rover.away!==away||e.rover.home!==home))return fail('TEAM_ID_MAPPING_FAILED');
- if(['espn','fox','kalshi'].some(p=>!s[p]||s[p].issue))return fail('SOURCE_UNAVAILABLE_OR_INVALID');
+ return {ok:true,id,reverse,scores:s};
+}
+
+function readHalfScore(feed,half){
+ if(!feed||feed.issue||(feed.state!=='FINAL'&&(half==='H2'||feed.state!=='LIVE')))return null;
+ const pair=feed[half.toLowerCase()];
+ return validPair(pair)?pair:null;
+}
+
+export function inspectSavedHalves(adapter,rover,row){
+ const match=matchResult(rover,row);
+ if(!match.ok||adapter.getEditorEventId()!==match.id)return null;
+ const container=adapter.getEditorContainer();
+ if(!container)return null;
+ const readValue=id=>{
+  const controls=container.querySelectorAll('#'+CSS.escape(id));
+  return controls.length===1?controls[0].value:undefined;
+ };
+ const status=readValue(match.id+'-Estado');
+ if(!isCompletedRoverResult(status)||readValue(match.id+'-Edited')!=='0')return null;
+
+ const halves=savedPeriods(status),cells=[];
+ const {espn,fox,kalshi}=match.scores;
+ const healthy=providers.every(name=>match.scores[name]&&!match.scores[name].issue);
+ const finalAgrees=healthy&&providers.every(name=>match.scores[name].state==='FINAL')&&
+  equal(espn.ft,fox.ft)&&equal(espn.ft,kalshi.ft);
+ const liveAgrees=healthy&&status==='2'&&providers.every(name=>match.scores[name].state==='LIVE');
+
+ for(const half of halves){
+  const scores=providers.map(name=>readHalfScore(match.scores[name],half));
+  const allowMissingKalshi=scores[2]===null&&(finalAgrees||liveAgrees);
+  for(const [index,team] of ['T1','T2'].entries()){
+   const id=roverScoreId(match.id,half,team);
+   const value=readValue(id);
+   if(typeof value!=='string')return null;
+   const saved=value.trim(),sourceIndex=match.reverse?1-index:index;
+   const sources=Object.fromEntries(providers.map((name,i)=>[name,scores[i]?.[sourceIndex]??null]));
+   const observed=Object.values(sources).filter(score=>score!==null);
+   const conflict=new Set(observed).size>1;
+   const agreed=!conflict&&sources.espn!==null&&sources.fox!==null&&
+    (sources.kalshi!==null||allowMissingKalshi);
+   const verified=agreed?String(sources.espn):null;
+   const state=conflict?'disputed':!agreed?'pending':sameSavedValue(saved,verified)?'match':'difference';
+   cells.push({id,half,team,saved,verified,sources,state});
+  }
+ }
+ return {status,halves,cells};
+}
+
+function complete(s){return fields.every(f=>validPair(s?.[f]))&&s.ft.every((x,i)=>x===s.h1[i]+s.h2[i]+s.ot[i]);}
+export function buildResultPlan(rover,row){
+ const match=matchResult(rover,row);
+ if(!match.ok)return match;
+ const {id,reverse,scores:s}=match;
+ if(providers.some(p=>!s[p]||s[p].issue))return fail('SOURCE_UNAVAILABLE_OR_INVALID');
  for(const f of fields){
   const known=['espn','fox','kalshi'].map(p=>s[p][f]).filter(v=>v!==null&&v!==undefined);
   if(known.some(v=>!validPair(v)))return fail('INVALID_SCORE');

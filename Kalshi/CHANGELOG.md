@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.13
+
+- Show the live period, accumulated score and source clock in the toolbar, with a highlighted score. Keep H1 visible after halftime and label overtime as OT, OT2 and onward.
+
 ## 0.0.12
 
 - Clear stale score warnings after an unsaved edit is rechecked, when unlinking a game, and when the current result cannot be audited. Preserve prior confirmations for later checks.

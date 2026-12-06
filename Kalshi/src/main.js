@@ -114,8 +114,22 @@ function notice(r,row,reverse,write=null,audit=null){
   return {notice:'H1 '+text('h1')+' | Final '+text('ft'),noticeClass:'is-final',tooltip:title};
  }
  if(s.espn?.state==='FINAL'||s.fox?.state==='FINAL'||s.kalshi?.state==='FINAL')return {notice:'Esperando confirmación · Final',noticeClass:'is-waiting',tooltip:title};
+ const espn=s.espn?.live;
+ const kalshi=s.kalshi?.live;
+ // Keep the clock and score from the same snapshot and phase.
+ const samePhase=!espn||(kalshi?.period===espn.period&&kalshi.halftime===espn.halftime);
+ const useKalshi=samePhase&&kalshi?.score&&(!espn?.score||(!espn.halftime&&!espn.clock&&kalshi.clock));
+ const live=useKalshi?kalshi:espn;
+ if(live?.score){
+  const {period,halftime}=live;
+  const afterH1=!halftime&&period>1;
+  const half=halftime||afterH1?scoreText(s.espn?.h1??s.fox?.h1??s.kalshi?.h1??(halftime?live.score:null),reverse):'';
+  const extra=afterH1&&period>2?(period===3?'OT':'OT'+(period-2)):'';
+  const scoreboard={half,afterH1,extra,score:scoreText(live.score,reverse),clock:halftime?'Halftime':live.clock??'—'};
+  return {scoreboard,tooltip:(useKalshi?'Kalshi':'ESPN')+' · Marcador en curso\n'+title};
+ }
  if(s.espn?.h1&&s.fox?.h1)return {notice:'H1 '+text('h1'),noticeClass:'is-live',tooltip:title};
- if(Object.values(s).some(x=>x?.state==='LIVE'))return {notice:'EN VIVO',noticeClass:'is-live',tooltip:title};
+ if(Object.values(s).some(x=>x?.state==='LIVE'))return {notice:'Marcador en vivo por confirmar',noticeClass:'is-live',tooltip:title};
  if(row.scheduled){
   const time=Date.parse(row.scheduledTime);
   return {notice:Number.isFinite(time)?'Inicio '+startTimeFormat.format(time)+' ET':'Hora de inicio por confirmar',noticeClass:'is-pre',tooltip:title};

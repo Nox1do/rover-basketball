@@ -34,18 +34,28 @@ function fromPeriods(rows,state,completed,expectedPeriods){
   }
   return out;
 }
+function liveScore(period,halftime,score,clock){
+  if(!Number.isSafeInteger(period)||period<1)return null;
+  const time=String(clock??'').trim();
+  const valid=/^\d{1,2}:[0-5]\d(?:\.\d+)?$/.test(time)||/^[0-5]?\d(?:\.\d+)?$/.test(time);
+  return {period,halftime,score,clock:!halftime&&valid?time:null};
+}
 export function normalizeEspn(event,match){
   requireMatch(match,'espn',event?.id);
   const c=event.competitions?.[0],status=c?.status??event.status??{},t=status.type??{};
   const final=t.completed===true&&t.state==='post'&&/^STATUS_FINAL(?:_|$)/.test(t.name??'');
   const live=t.state==='in';
-  const period=Number(status.period),completed=final?period:live?Math.max(0,period-1, /HALFTIME/.test(t.name??'')?1:0):0;
+  const period=Number(status.period),halftime=/HALFTIME/.test(t.name??'');
+  const completed=final?period:live?Math.max(0,period-1,halftime?1:0):0;
   const rows=(c?.competitors??[]).map(x=>{
     const periods=new Map();
     for(const l of x.linescores??[]){const n=Number(l.period),v=point(l.value??l.displayValue);if(!Number.isInteger(n)||n<1)continue;periods.set(n,periods.has(n)?null:v);}
     return {id:String(x.team?.id??''),final:point(x.score),periods};
   });
-  return fromPeriods(align(rows,match,'espn'),final?'FINAL':live?'LIVE':'UNCONFIRMED',completed,final?period:null);
+  const aligned=align(rows,match,'espn');
+  const out=fromPeriods(aligned,final?'FINAL':live?'LIVE':'UNCONFIRMED',completed,final?period:null);
+  if(live)out.live=liveScore(period,halftime,pair(...aligned.map(row=>row.final)),status.displayClock);
+  return out;
 }
 export function normalizeFox(data,match){
   const h=data?.header;requireMatch(match,'fox',h?.id);
@@ -105,6 +115,7 @@ export function normalizeKalshi(live,stats,match){
   if(!final&&!active)return out;
   const order=match.kalshiOrder;if(!order||![0,1].includes(order.awayIndex)||order.homeIndex!==1-order.awayIndex)throw Error('Missing Kalshi orientation');
   const orient=(a,b)=>{const p=pair(point(a),point(b));return p?[p[order.awayIndex],p[order.homeIndex]]:null;};
+  if(active)out.live=liveScore(n,d.status==='halftime',orient(d.away_points,d.home_points),d.period_remaining_time);
   if(final){out.ft=orient(d.away_points,d.home_points);if(out.ft)out.evidence.ft='LIVE_DATA_FINAL';}
   if(final&&n===2){out.ot=[0,0];out.otPeriods=[];out.evidence.ot='NO_OVERTIME';}
   const periods=new Map();

@@ -59,3 +59,21 @@ test('verification distinguishes double from triple and disagreement',()=>{
  assert.equal(scores.classifyVerification({espn:a,fox:b,kalshi:{...c,ft:[75,68]}}).ft,'MISMATCH');
  assert.equal(scores.classifyVerification({kalshi:c}).ft,'INSUFFICIENT');
 });
+
+test('current scores and clocks are kept separate from verified period scores',()=>{
+ const e=structuredClone(espn);
+ e.status={period:2,displayClock:'8:37',type:{name:'STATUS_IN_PROGRESS',state:'in'}};
+ e.competitions[0].competitors[0].score='45';
+ e.competitions[0].competitors[1].score='42';
+ const a=scores.normalizeEspn(e,match);
+ assert.deepEqual(a.live,{period:2,halftime:false,score:[42,45],clock:'8:37'});
+ assert.deepEqual(a.h1,[35,30]);
+ assert.equal(a.h2,null);
+ assert.equal(a.ft,null);
+ const l={...live,details:{...live.details,status:'inprogress',period:4,away_points:82,home_points:81,period_remaining_time:'2:18'}};
+ const c=scores.normalizeKalshi(l,null,match);
+ assert.deepEqual(c.live,{period:4,halftime:false,score:[81,82],clock:'2:18'});
+ assert.equal(c.ft,null);
+ assert.equal(scores.normalizeKalshi({...l,details:{...l.details,live_data_delayed:true}},null,match).live,undefined);
+ assert.equal(scores.normalizeKalshi({...l,details:{...l.details,period_remaining_time:'2:99'}},null,match).live.clock,null);
+});

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {firefox} from 'playwright';
-async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null,foxRightSecondHalf=null}={}){
+async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null,foxRightSecondHalf=null,livePhase=null,omitEspnClock=false}={}){
  const source=await readFile(new URL('../dist/Kalshi.user.js',import.meta.url),'utf8');
  const master=JSON.parse(await readFile(new URL('../data/cbb-team-crosswalk.json',import.meta.url),'utf8'));
  const a=master.teams['691'],h=master.teams['277'],id='401929280',fid='270567',kid='bc7ac172-8b8f-5586-a9ad-4bdbca6b8abb',time='2026-12-06T00:30:00Z';
@@ -26,6 +26,15 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
   e.status={period:0,type:{name:postponed?'STATUS_POSTPONED':'STATUS_SCHEDULED',state:'pre',completed:false}};
   f.header.eventStatus=0;f.header.statusLine=postponed?'POSTPONED':'SCHEDULED';
   l.details.status=postponed?'postponed':'scheduled';l.details.period=0;p.pbp.periods=[];
+ }
+ if(livePhase){
+  const {period,clock,score}=livePhase;
+  const halftime=phase==='H1';
+  e.status={period,displayClock:omitEspnClock?undefined:clock,type:{name:halftime?'STATUS_HALFTIME':'STATUS_IN_PROGRESS',state:'in',completed:false}};
+  f.header.eventStatus=1;
+  f.header.statusLine=halftime?'HALFTIME':period===1?'1ST HALF':period===2?'2ND HALF':'OT';
+  l.details={status:halftime?'halftime':'inprogress',period,period_remaining_time:clock,home_points:score[0],away_points:score[1]};
+  e.competitions[0].competitors.forEach((c,i)=>{c.score=String(score[i]);});
  }
  if(mismatch)l.details.home_points+=1;
  if(lag)l.details.status='inprogress';
@@ -422,4 +431,24 @@ test('Firefox clears a saved-score mark at unlink and retains prior confirmation
  await badge.filter({hasText:'H1 verificado · H2 pendiente'}).waitFor();
  assert.match(await field.getAttribute('title'),/Última confirmación: 38 · .+ ET/);
  assert.deepEqual(await values(),before);
+});
+
+for(const [period,clock,score,expected,reversed,halftime,omitEspnClock] of [
+ [1,'11:12',[9,18],'H1 9-18 11:12'],
+ [1,'0:00',[35,30],'H1 35-30 35-30 Halftime',false,true],
+ [2,'8:37',[42,55],'H1 35-30 | 42-55 8:37'],
+ [3,'3:46',[72,72],'H1 35-30 | OT 72-72 3:46',false,false,true],
+ [4,'2:18',[81,82],'H1 30-35 | OT2 82-81 2:18',true]
+])test('Firefox live scoreboard shows '+expected,async t=>{
+ const {page,root,errors,values}=await setup(t,{
+  rv2:reversed,reversed,phase:halftime?'H1':'FINAL',livePhase:{period,clock,score},omitEspnClock
+ });
+ const badge=root.locator('[data-role="result-notice"]');
+ assert.equal(await badge.textContent(),expected);
+ assert.equal(await badge.locator('strong.rs-cbb-live-total').textContent(),(reversed?[...score].reverse():score).join('-'));
+ assert.equal(await badge.locator('.rs-cbb-live-total').evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(227, 237, 249)');
+ assert.match(await badge.getAttribute('title'),omitEspnClock?/^Kalshi /:/^ESPN /);
+ assert.equal((await values())['100-Edited'],'0');
+ assert.deepEqual(await page.evaluate(()=>window.fieldEvents),[]);
+ assert.deepEqual(errors,[]);
 });

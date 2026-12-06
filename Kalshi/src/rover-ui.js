@@ -151,6 +151,30 @@ const confirmationTime=new Intl.DateTimeFormat('es-DO',{
                 border: 1px solid #e7c968;
             }
 
+            #${UI_ID} .rs-cbb-result-notice.rs-cbb-live-score {
+                gap: 5px;
+                padding: 0;
+                border: 0;
+                background: transparent;
+                color: #263238;
+                font-size: 12px;
+                font-variant-numeric: tabular-nums;
+                line-height: 1.12;
+            }
+
+            #${UI_ID} .rs-cbb-live-period,
+            #${UI_ID} .rs-cbb-live-total,
+            #${UI_ID} .rs-cbb-live-clock {
+                padding: 4px 5px;
+                border-radius: 4px;
+            }
+
+            #${UI_ID} .rs-cbb-live-period { background: #fff3d7; color: #6e4109; }
+            #${UI_ID} .rs-cbb-live-divider { opacity: .66; }
+            #${UI_ID} .rs-cbb-live-extra { font-size: 11px; }
+            #${UI_ID} .rs-cbb-live-total { background: #e3edf9; color: #14365c; font-size: 13px; }
+            #${UI_ID} .rs-cbb-live-clock { background: #fff; color: #465d55; border: 1px solid #ceded5; }
+
             #${UI_ID} .rs-cbb-result-notice.is-waiting {
                 display: inline-flex;
                 background: #e8f3ff;
@@ -497,7 +521,25 @@ function mount(rover){
  else if(!el.parentNode)container.appendChild(el);
  return el;
 }
-function render(rover,{mode='AUTO',message='',notice='',noticeClass='is-pre',fieldClass='',eventId='',reverse=false,busy=false,loading='',tooltip='',rightAction='unlink'}={}){
+function renderLiveScore(badge,{half,afterH1,extra,score,clock}){
+ const part=(role,text,tag='span')=>{
+  const element=document.createElement(tag);
+  element.className='rs-cbb-live-'+role;
+  element.textContent=text;
+  if(role==='divider')element.setAttribute('aria-hidden','true');
+  return element;
+ };
+ const parts=[part('period','H1')];
+ if(half)parts.push(part('half',half));
+ if(afterH1)parts.push(part('divider','|'));
+ if(extra)parts.push(part('extra',extra));
+ parts.push(part('total',score,'strong'),part('clock',clock));
+ badge.replaceChildren(parts[0]);
+ for(const element of parts.slice(1))badge.append(' ',element);
+ badge.classList.add('is-live','rs-cbb-live-score');
+}
+
+function render(rover,{mode='AUTO',message='',notice='',scoreboard=null,noticeClass='is-pre',fieldClass='',eventId='',reverse=false,busy=false,loading='',tooltip='',rightAction='unlink'}={}){
  const el=mount(rover);if(!el)return;
  el.querySelector('.rs-cbb-manual-panel')?.remove();
  const field=el.querySelector('.rs-cbb-field');
@@ -535,9 +577,12 @@ function render(rover,{mode='AUTO',message='',notice='',noticeClass='is-pre',fie
  }else{
   badge.removeAttribute('role');
   badge.removeAttribute('aria-label');
-  badge.textContent=notice;
-  badge.title=notice?title:'';
-  if(notice)badge.classList.add(noticeClass);
+  if(scoreboard)renderLiveScore(badge,scoreboard);
+  else{
+   badge.textContent=notice;
+   if(notice)badge.classList.add(noticeClass);
+  }
+  badge.title=scoreboard||notice?title:'';
  }
  el.querySelectorAll('button').forEach(button=>{button.disabled=busy;});
 }

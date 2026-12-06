@@ -42,7 +42,8 @@ function matchResult(rover,row){
 }
 
 function readHalfScore(feed,half){
- if(!feed||feed.issue||(feed.state!=='FINAL'&&(half==='H2'||feed.state!=='LIVE')))return null;
+ if(!feed||feed.issue)return null;
+ if(feed.state!=='FINAL'&&(half!=='H1'||!['LIVE','FINAL_PENDING'].includes(feed.state)))return null;
  const pair=feed[half.toLowerCase()];
  return validPair(pair)?pair:null;
 }
@@ -99,7 +100,7 @@ export function buildResultPlan(rover,row){
   if(known.some(v=>!equal(v,known[0])))return fail('MISMATCH');
  }
  const final=s.espn.state==='FINAL'&&s.fox.state==='FINAL';
- const anyFinal=['espn','fox','kalshi'].some(p=>s[p].state==='FINAL');
+ const anyFinal=providers.some(p=>['FINAL','FINAL_PENDING'].includes(s[p].state));
  let phase;
  if(final){
   // Kalshi must confirm final state and final score. Missing individual

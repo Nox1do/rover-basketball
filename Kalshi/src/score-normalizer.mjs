@@ -107,11 +107,14 @@ function continuousBoundary(previous,next,match,duration){
 export function normalizeKalshi(live,stats,match){
   requireMatch(match,'kalshi',live?.milestone_id);
   if(live.type!=='basketball_game')throw Error('Wrong milestone type');
-  const d=live.details??{},n=Number(d.period),final=d.status==='closed'&&d.result_pending!==true&&d.live_data_delayed!==true&&/^(?:0|00):00$/.test(d.period_remaining_time??'')&&Number.isInteger(n)&&n>=2;
+  const d=live.details??{},n=Number(d.period);
+  const ended=d.status==='closed'&&d.live_data_delayed!==true&&/^(?:0|00):00$/.test(d.period_remaining_time??'')&&Number.isInteger(n)&&n>=2;
+  const final=ended&&d.result_pending!==true;
+  const finalPending=ended&&!final;
   const active=['inprogress','in_progress','live','halftime'].includes(d.status)&&d.live_data_delayed!==true;
-  const out=blank(final?'FINAL':active?'LIVE':'UNCONFIRMED');
+  const out=blank(final?'FINAL':finalPending?'FINAL_PENDING':active?'LIVE':'UNCONFIRMED');
   out.evidence={h1:null,h2:null,ot:null,ft:null};
-  if(!final&&!active)return out;
+  if(!ended&&!active)return out;
   const order=match.kalshiOrder;if(!order||![0,1].includes(order.awayIndex)||order.homeIndex!==1-order.awayIndex)throw Error('Missing Kalshi orientation');
   const orient=(a,b)=>{const p=pair(point(a),point(b));return p?[p[order.awayIndex],p[order.homeIndex]]:null;};
   const halftime=n===1&&d.status==='halftime';
@@ -127,14 +130,14 @@ export function normalizeKalshi(live,stats,match){
     if(events.length)periods.set(number,{first:events[0],last:events.at(-1)});
   }
   const ends=new Map([[0,[0,0]]]), methods=new Map();
-  for(let i=1;i<=n;i++){
+  for(let i=1;i<=(finalPending?1:n);i++){
     const p=periods.get(i);if(!p)continue;
     const last=orient(p.last.away_points,p.last.home_points),next=periods.get(i+1)?.first;
     const closed=final||i<n||halftime;
     if(!closed)continue;
     const boundary=/^(?:0|00):00$/.test(p.last.clock??'')||(next&&/^(?:20|5|05):00$/.test(next.clock??'')&&eq(last,orient(next.away_points,next.home_points)))||(final&&i===n&&eq(last,out.ft));
     if(boundary){ends.set(i,last);methods.set(i,'PBP_END');}
-    else if(i<n&&(final||(i===1&&liveH1Boundary))&&continuousBoundary(p.last,next,match,i===1?1200:300)){
+    else if(i<n&&(final||(i===1&&(liveH1Boundary||finalPending)))&&continuousBoundary(p.last,next,match,i===1?1200:300)){
       ends.set(i,last);
       methods.set(i,'PBP_CONTINUITY');
     }
@@ -148,6 +151,8 @@ export function normalizeKalshi(live,stats,match){
   }
   out.h1=firstHalf??halftimeScore;
   out.evidence.h1=firstHalf?methods.get(1):halftimeScore?'LIVE_DATA_HALFTIME':null;
+  // The first half can be checked while Kalshi is confirming the final result.
+  if(finalPending)return out;
   out.h2=sub(ends.get(2),out.h1);
   if(out.h2)out.evidence.h2=methods.get(1)==='PBP_CONTINUITY'||methods.get(2)==='PBP_CONTINUITY'?'PBP_CONTINUITY':'PBP_DIFFERENCE';
   if(final&&n>2){

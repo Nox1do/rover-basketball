@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {firefox} from 'playwright';
-async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null,foxRightSecondHalf=null,livePhase=null,omitEspnClock=false,kalshiHalfBoundary=null}={}){
+async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true,polling=true,identityDelayed=false,saved=null,foxRightSecondHalf=null,livePhase=null,omitEspnClock=false,kalshiHalfBoundary=null,kalshiFinalPending=false}={}){
  const source=await readFile(new URL('../dist/Kalshi.user.js',import.meta.url),'utf8');
  const master=JSON.parse(await readFile(new URL('../data/cbb-team-crosswalk.json',import.meta.url),'utf8'));
  const a=master.teams['691'],h=master.teams['277'],id='401929280',fid='270567',kid='bc7ac172-8b8f-5586-a9ad-4bdbca6b8abb',time='2026-12-06T00:30:00Z';
@@ -43,6 +43,7 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
  }
  if(mismatch)l.details.home_points+=1;
  if(lag)l.details.status='inprogress';
+ if(kalshiFinalPending)l.details.result_pending=true;
  if(emptyPbp)p.pbp.periods=[];
  const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
  const page=await browser.newPage({timezoneId:'America/Santo_Domingo'}),errors=[],openings=[],corrections=[];
@@ -454,6 +455,9 @@ for(const [period,clock,score,expected,reversed,halftime,omitEspnClock] of [
  assert.equal(await badge.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(255, 243, 215)');
  if(period===1&&!halftime){
   await page.setViewportSize({width:480,height:600});
+  await page.addStyleTag({content:'html { font-size: 10px; }'});
+  const sizes=await badge.evaluate(node=>Array.from(node.children,part=>getComputedStyle(part).fontSize));
+  assert.deepEqual(sizes,['13px','16px','13px']);
   const positions=await badge.evaluate(node=>Array.from(node.children,part=>{
    const box=part.getBoundingClientRect();
    return {x:box.x,centerY:box.y+box.height/2};
@@ -506,4 +510,17 @@ for(const mismatch of [false,true])test('Firefox halftime snapshot '+(mismatch?'
   assert.equal(after['100T1Q2Basq'],'35');
   assert.equal(after['100T2Q2Basq'],'30');
  }
+});
+
+test('Firefox keeps a saved H1 visible while Kalshi confirms the final',async t=>{
+ const saved={'-Estado':2,T1Q2:35,T2Q2:30};
+ const {page,root,values,update}=await setup(t,{saved,kalshiFinalPending:true});
+ const badge=root.locator('[data-role="result-notice"]');
+ assert.equal(await badge.textContent(),'H1 35-30 | Final pendiente');
+ assert.match(await badge.getAttribute('title'),/Kalshi: H1 35-30/);
+ const before=await values();
+ await update();
+ assert.match(await badge.getAttribute('title'),/Bloqueo: WAITING_FINAL/);
+ assert.deepEqual(await values(),before);
+ assert.deepEqual(await page.evaluate(()=>window.fieldEvents),[]);
 });

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.14
+
+- Increase the live scoreboard and clock text size in Rover.
+- Retain the H1 supported by Kalshi plays during pending final confirmation. Display H1 when all scores for that half agree and keep the final on hold until confirmed.
+
 ## 0.0.13
 
 - Show the live period, accumulated score and source clock together in a single warm-colored badge. Keep H1 visible after halftime and label overtime as OT, OT2 and onward.

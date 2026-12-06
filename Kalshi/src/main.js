@@ -108,6 +108,10 @@ function notice(r,row,reverse,write=null,audit=null){
  if(write?.reason==='ROVER_UNSAVED_HALVES')return {notice:'Cambios sin guardar · Revisar',noticeClass:'is-waiting',tooltip:title};
  if(write&&!write.ok&&['MISSING_OR_DUPLICATE_CONTROLS','INVALID_CONTROLS','WRITE_REJECTED','EDITOR_CHANGED_DURING_WRITE','ROVER_STATUS_BLOCKED','ROVER_ALREADY_FINAL','EVENT_CHANGED','TEAM_ID_MAPPING_FAILED'].includes(write.reason))return {notice:write.reason==='ROVER_ALREADY_FINAL'?'Rover ya está en final':'No se pudo llenar',noticeClass:'is-error',tooltip:title};
  if(Object.values(v).includes('MISMATCH'))return {notice:'Fuentes no coinciden',noticeClass:'is-error',tooltip:title};
+ if(s.kalshi?.state==='FINAL_PENDING'){
+  const notice=v.h1==='TRIPLE_MATCH'?'H1 '+text('h1')+' | Final pendiente':'Final pendiente · Kalshi';
+  return {notice,noticeClass:'is-waiting',tooltip:title};
+ }
  if(s.espn?.state==='FINAL'&&s.fox?.state==='FINAL'){
   if(s.kalshi?.state!=='FINAL'||v.ft!=='TRIPLE_MATCH')return {notice:'Esperando a Kalshi · Final',noticeClass:'is-waiting',tooltip:title};
   const complete=['h1','h2','ot','ft'].every(f=>['TRIPLE_MATCH','ESPN_FOX_MATCH'].includes(v[f]));

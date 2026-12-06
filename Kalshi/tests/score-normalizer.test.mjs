@@ -107,3 +107,25 @@ test('current scores and clocks are kept separate from verified period scores',(
  assert.equal(scores.normalizeKalshi({...l,details:{...l.details,live_data_delayed:true}},null,match).live,undefined);
  assert.equal(scores.normalizeKalshi({...l,details:{...l.details,period_remaining_time:'2:99'}},null,match).live.clock,null);
 });
+
+test('real Vermont game keeps H1 while the source is confirming the final',()=>{
+ const id='d6185f35-d882-5a85-acee-93a67a077791';
+ const game={status:'MATCHED',kalshi:{id},kalshiOrder:{awayIndex:0,homeIndex:1}};
+ const snapshot={milestone_id:id,type:'basketball_game',details:{
+  status:'closed',result_pending:true,live_data_delayed:false,period:2,
+  period_remaining_time:'0:00',away_points:47,home_points:87
+ }};
+ const stats={pbp:{periods:[
+  {period_number:2,period_type:'half',events:[{...play(492,'19:44',20,47),event_type:'twopointmiss'},play(972,'0:28',47,87)]},
+  {period_number:1,period_type:'half',events:[play(477,'0:00',20,47)]}
+ ]}};
+ const pending=scores.normalizeKalshi(snapshot,stats,game);
+ assert.equal(pending.state,'FINAL_PENDING');
+ assert.deepEqual(periods(pending),{h1:[20,47],h2:null,ot:null,ft:null});
+ assert.equal(pending.evidence.h1,'PBP_END');
+ assert.equal(scores.normalizeKalshi(snapshot,null,game).h1,null);
+ assert.equal(scores.normalizeKalshi({...snapshot,details:{...snapshot.details,live_data_delayed:true}},stats,game).h1,null);
+ const final=scores.normalizeKalshi({...snapshot,details:{...snapshot.details,result_pending:false}},stats,game);
+ assert.equal(final.state,'FINAL');
+ assert.deepEqual(periods(final),{h1:[20,47],h2:[27,40],ot:[0,0],ft:[47,87]});
+});

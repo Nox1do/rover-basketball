@@ -154,22 +154,19 @@ const confirmationTime=new Intl.DateTimeFormat('es-DO',{
             #${UI_ID} .rs-cbb-result-notice.rs-cbb-live-score {
                 align-items: center;
                 flex-wrap: nowrap;
-                gap: 6px;
-                padding: 3px 8px;
+                gap: 7px;
+                padding: 4px 8px;
                 border: 1px solid #e9c87f;
                 border-radius: 5px;
                 background: #fff3d7;
                 color: #6e4109;
-                font-size: .77rem;
+                font-size: 13px;
                 font-variant-numeric: tabular-nums;
                 line-height: 1.12;
             }
 
-            #${UI_ID} .rs-cbb-live-period,
-            #${UI_ID} .rs-cbb-live-clock { font-size: .66rem; }
             #${UI_ID} .rs-cbb-live-divider { opacity: .66; }
-            #${UI_ID} .rs-cbb-live-extra { font-size: .68rem; }
-            #${UI_ID} .rs-cbb-live-total { font-size: .85rem; }
+            #${UI_ID} .rs-cbb-live-total { font-size: 16px; }
 
             #${UI_ID} .rs-cbb-result-notice.is-waiting {
                 display: inline-flex;

@@ -1,19 +1,20 @@
 {
   "name": "cbb-kalshi",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "type": "module",
-  "description": "CBB identity resolution and userscript build foundation",
+  "description": "CBB ESPN / FOX / Kalshi userscript with verified releases",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test tests/team-resolver.test.mjs tests/daily-events.test.mjs tests/score-normalizer.test.mjs tests/score-audit.test.mjs tests/result-writer.test.mjs tests/browser-service.test.mjs",
+    "test": "node --test tests/team-resolver.test.mjs tests/daily-events.test.mjs tests/score-normalizer.test.mjs tests/score-audit.test.mjs tests/result-writer.test.mjs tests/browser-service.test.mjs tests/release.test.mjs",
     "build": "node scripts/build.mjs",
     "check": "npm test && npm run build && node --check dist/Kalshi.user.js",
     "test:firefox": "node --test tests/firefox.test.mjs tests/firefox-writer.test.mjs",
     "check:daily": "node scripts/check-daily.mjs",
-    "check:scores": "node scripts/check-scores.mjs"
+    "check:scores": "node scripts/check-scores.mjs",
+    "check:release": "node scripts/release.mjs --check"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

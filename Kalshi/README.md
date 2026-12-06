@@ -1,12 +1,12 @@
-# Kalshi — CBB (0.0.2)
+# Kalshi — CBB (0.0.3)
 
-Independent project; CBB EF Score is unchanged. This is an identity/build foundation, **not a production score userscript**.
+Independent project; CBB EF Score is unchanged. Independent userscript with verified GitHub distribution.
 
 - `data/cbb-team-crosswalk.json`: canonical Rover / ESPN / FOX / Kalshi identities and provenance.
 - `scripts/compact-map.mjs`: strict validation and compact arrays.
 - `src/team-resolver.js`: in-memory indexes, exact identity and pair matching.
 - `scripts/build.mjs`: esbuild browser IIFE with embedded compact data, Firefox target.
-- `dist/`: generated locally or as a CI artifact; not a public installation release.
+- `dist/`: latest verified GitHub distribution; `versions/`: immutable published archives.
 
 ```sh
 npm install
@@ -38,7 +38,7 @@ The normalizer now accepts corroborated cross-period cumulative scores for final
 
 ## Rover preview
 
-The browser bundle reuses CBB EF Score 0.0.18 compact bar styles and classic/RV2 identity adapter. It reads only the selected event, uses a short daily cache, exposes the three scores in the tooltip and console, and isolates manual/disabled overrides. The refresh button is read-only; there are no writes to score inputs, no submit, and no automatic publication. A manual ID must match the verified date and teams. Use only the preview artifact until the write workflow has been explicitly tested and approved.
+The browser bundle reuses CBB EF Score 0.0.18 compact bar styles and classic/RV2 identity adapter. It reads only the selected event, uses a short daily cache, exposes the three scores in the tooltip and console, and isolates manual/disabled overrides. The refresh button fills verified score fields only after explicit user action; it never submits the form. A manual ID must match the verified date and teams. Use only the preview artifact until the write workflow has been explicitly tested and approved.
 
 ## Guarded field filling
 
@@ -47,3 +47,7 @@ Only an explicit click on refresh fills the selected Rover form. Automatic linki
 ## Performance (0.0.2)
 
 Search preloads event identities (5 min cache), indexed by Rover team pair. Selection displays the verified link before score requests complete and reuses final or 15-second preview snapshots. Explicit refresh uses four parallel GETs (ESPN summary, FOX event, Kalshi single-event batch, Kalshi game_stats) without reloading a warm daily schedule. Tampermonkey nocache/revalidate are enabled for fresh requests. Separate preview/fresh single-flight keys prevent preview data from authorizing writes. Console `[Kalshi] Latencia` records per-endpoint and total elapsed time; actual network latency depends on providers. Existing guarded writer is unchanged.
+
+## Installation and automatic updates
+
+Install once from https://raw.githubusercontent.com/Nox1do/rover-basketball/main/Kalshi/dist/Kalshi.user.js in Firefox/Tampermonkey. Keep script updates and automatic installation enabled in Tampermonkey. The stable metadata URL is `dist/Kalshi.meta.js`; the full script is `dist/Kalshi.user.js`. Name and namespace remain stable. For a release, update `VERSION`, `package.json` and `CHANGELOG.md` together, then push main. GitHub Actions runs unit tests, builds, checks syntax and executes Firefox tests. A separate write-permission job publishes only the tested artifact on main; it rejects downgrades and modified already-published versions, preserves `versions/Kalshi-vX.Y.Z.user.js`, and pushes without force. Pull requests cannot publish. To verify a checkout: `npm run check:release`. No change to score logic in 0.0.3.

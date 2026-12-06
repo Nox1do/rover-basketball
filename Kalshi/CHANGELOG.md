@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.3
+
+- Add stable Tampermonkey update/download URLs, immutable version archives and automatic GitHub publication gated by unit and Firefox tests. No change to score verification or writing logic.
+
 ## 0.0.2
 
 - Preload daily event identity, index by team pair, render links immediately, cache previews and parallelize direct event requests. Fresh writes bypass cached scores and do not share pending preview requests. Add latency telemetry and regression tests.

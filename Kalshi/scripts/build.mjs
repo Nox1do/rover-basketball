@@ -30,6 +30,9 @@ const header = [
   '// @connect      api.elections.kalshi.com',
   '// @noframes',
   '// @run-at       document-idle',
+  '// @updateURL    https://raw.githubusercontent.com/Nox1do/rover-basketball/main/Kalshi/dist/Kalshi.meta.js',
+  '// @downloadURL  https://raw.githubusercontent.com/Nox1do/rover-basketball/main/Kalshi/dist/Kalshi.user.js',
+  '// @homepageURL  https://github.com/Nox1do/rover-basketball/tree/main/Kalshi',
   '// ==/UserScript==',
 ].join('\n');
 

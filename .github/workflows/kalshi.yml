@@ -1,4 +1,4 @@
-name: Kalshi foundation
+name: Kalshi CI and release
 on:
   push:
     paths:
@@ -11,6 +11,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: kalshi-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -19,6 +22,8 @@ jobs:
         working-directory: Kalshi
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -28,5 +33,41 @@ jobs:
       - run: npm run test:firefox
       - uses: actions/upload-artifact@v4
         with:
-          name: kalshi-0.0.2-test
+          name: kalshi-tested
           path: Kalshi/dist/
+          if-no-files-found: error
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: kalshi-tested
+          path: tested-kalshi
+      - name: Publish tested bundle
+        shell: bash
+        run: |
+          git fetch origin main
+          if [ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]; then
+            echo "Main changed during tests; refusing to publish a stale commit."
+            exit 1
+          fi
+          node Kalshi/scripts/release.mjs --from tested-kalshi
+          node Kalshi/scripts/release.mjs --check
+          node --check Kalshi/dist/Kalshi.user.js
+          git add -- Kalshi/dist/Kalshi.user.js Kalshi/dist/Kalshi.meta.js Kalshi/versions/
+          if git diff --cached --quiet; then
+            echo "Version already published."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Release Kalshi $(cat Kalshi/VERSION)"
+          git push origin HEAD:main

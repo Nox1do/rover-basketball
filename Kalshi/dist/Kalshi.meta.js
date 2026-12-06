@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Kalshi
 // @namespace    https://roversport.net/
-// @version      0.0.12
+// @version      0.0.13
 // @description  CBB ESPN / FOX / Kalshi score verification and guarded result-field fill.
 // @match        https://www.roversport.net/adm/es/*
 // @match        https://roversport.net/adm/es/*

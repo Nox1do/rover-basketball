@@ -42,6 +42,7 @@ jobs:
           cat audit-output/errors.log
           if [ -s audit-output/scores.json ]; then
             node scripts/summarize-audit.mjs audit-output/scores.json | tee -a "$GITHUB_STEP_SUMMARY"
+            node scripts/diagnose-history.mjs "$AUDIT_DATE" audit-output/scores.json | tee audit-output/diagnostics.log
           else
             echo "No valid score report produced" | tee -a "$GITHUB_STEP_SUMMARY"
           fi

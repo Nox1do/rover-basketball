@@ -27,3 +27,7 @@ Documentation: https://esbuild.github.io/api/ ; https://www.tampermonkey.net/doc
 Run `npm run check:daily -- 2026-12-05` to retrieve ESPN and FOX daily JSON and paginate Kalshi milestones. Exact team identities, Eastern date, unique pair and maximum 45-minute start-time difference are required. The FOX public client key is inherited from CBB EF Score; override with `FOX_API_KEY`. Time differences remain visible. This read-only CLI/module is not yet wired into the Rover UI or browser build.
 
 Kalshi docs: https://docs.kalshi.com/api-reference/milestone/get-milestones
+
+## Score normalization (read-only, experimental)
+
+Run `npm run check:scores -- 2026-12-05 > audit-2026-12-05.json` from Kalshi with network access. ESPN scoreboard supplies period lines, FOX event JSON supplies labeled line scores, Kalshi batch supplies cumulative scores and state, and Kalshi game_stats supplies play-by-play by milestone. Results are `[away, home]` in ESPN/Rover orientation; H1 and H2 exclude OT; OT is summed separately; FT includes OT. Missing or incomplete evidence stays null. MATCH/MISMATCH/MISSING describe field-level agreement only, not authority to publish. Per-game errors are isolated. The test suite includes a reduced real Villanova fixture and synthetic OT and 113-game batch fixtures. Live coverage of all H1/H2/OT/FT across all providers is not yet verified; some Kalshi games have empty PBP. The audit is not wired into the userscript or production UI.

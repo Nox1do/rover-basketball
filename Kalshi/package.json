@@ -8,11 +8,12 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test tests/team-resolver.test.mjs tests/daily-events.test.mjs",
+    "test": "node --test tests/team-resolver.test.mjs tests/daily-events.test.mjs tests/score-normalizer.test.mjs tests/score-audit.test.mjs",
     "build": "node scripts/build.mjs",
     "check": "npm test && npm run build && node --check dist/Kalshi.user.js",
     "test:firefox": "node --test tests/firefox.test.mjs",
-    "check:daily": "node scripts/check-daily.mjs"
+    "check:daily": "node scripts/check-daily.mjs",
+    "check:scores": "node scripts/check-scores.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

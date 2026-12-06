@@ -1,0 +1,21 @@
+import {readFile} from 'node:fs/promises';
+import {compactCrosswalk} from './compact-map.mjs';
+import {createTeamResolver} from '../src/team-resolver.js';
+import {loadDailyEvents,easternDate} from '../src/daily-events.js';
+import {auditScores} from '../src/score-audit.mjs';
+const day=process.argv[2]??easternDate(new Date().toISOString());
+const foxApiKey=process.env.FOX_API_KEY??'jE7yBJVRNAwdDesMgTzTXUUSx1It41Fq';
+const master=JSON.parse(await readFile(new URL('../data/cbb-team-crosswalk.json',import.meta.url),'utf8'));
+const resolver=createTeamResolver(compactCrosswalk(master));
+let espnEvents;
+const getJson=async url=>{
+  const res=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(20000)});
+  if(!res.ok)throw Error(new URL(url).hostname+' HTTP '+res.status);
+  const data=await res.json();
+  if(new URL(url).hostname==='site.api.espn.com')espnEvents=data.events;
+  return data;
+};
+const daily=await loadDailyEvents(resolver,day,{getJson,foxApiKey});
+const audit=await auditScores({events:daily.events,espnEvents,foxApiKey,getJson});
+console.log(JSON.stringify({day,coverage:daily.counts,...audit},null,2));
+if(Object.values(audit.counts).some(x=>x.MISMATCH>0)||audit.events.some(x=>Object.keys(x.errors).length))process.exitCode=1;

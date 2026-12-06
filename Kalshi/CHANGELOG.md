@@ -8,3 +8,5 @@
 - Modular esbuild foundation; no score fetching or publishing yet.
 
 - Add exact daily event matching, 113-game real fixture, and 365-team catalog.
+
+- Add experimental ESPN/FOX/Kalshi period normalizers and read-only score audit with Kalshi batch pagination and bounded requests.

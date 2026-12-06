@@ -98,3 +98,35 @@ async function probe(name,url){
  }catch(e){log('ROUTE',{name,error:e?.cause?.message??String(e)});}
 }
 await Promise.all(Object.entries(probes).map(([name,url])=>probe(name,url)));
+
+async function inspectSidearm(){
+ const res=await fetch('https://stats-prod.sidearmsports.com/main-es2015.js',{signal:AbortSignal.timeout(12_000)});
+ const text=await res.text();
+ const urls=[...new Set([...text.matchAll(/https?:\/\/[^\s"'\\<>,)}]+/g)].map(m=>m[0]))].filter(s=>/sidearm|ncaa|statbroadcast|genius/i.test(s)).slice(0,36);
+ const excerpts=[...text.matchAll(/.{0,85}(?:livestats_foldername|livestats_sport|Gamecast|contestId|\.json|\/api\/|\/livestats\/|gameFeed|\/sidearmstats\/).{0,95}/gi)].map(m=>m[0]).filter(s=>!/\.png|\.svg|\.jpg|\.gif/.test(s)).slice(0,35);
+ log('SIDEARM_ASSET',{status:res.status,bytes:text.length,urls,excerpts});
+}
+async function inspectNcaa(){
+ const base='https://ncaa-api.henrygd.me';
+ const day=await request(base+'/scoreboard/basketball-men/d1/2026/12/06');
+ const seen=(day.games??[]).map(x=>x.game??x);
+ const games=seen.filter(g=>/fairfield/i.test(JSON.stringify(g))&&/merrimack/i.test(JSON.stringify(g)));
+ log('NCAA_MATCH',{gameCount:seen.length,matches:games});
+ if(games.length!==1)return;
+ const gameId=games[0].gameID??games[0].id;
+ if(!/^\d+$/.test(String(gameId)))return;
+ const [detail,summary,raw]=await Promise.allSettled([
+  request(base+'/game/'+gameId),
+  request(base+'/game/'+gameId+'/scoring-summary'),
+  request('https://sdataprod.ncaa.com/?'+new URLSearchParams({
+   extensions:JSON.stringify({persistedQuery:{version:1,sha256Hash:'7f86673d4875cd18102b7fa598e2bc5da3f49d05a1c15b1add0e2367ee890198'}}),
+   variables:JSON.stringify({contestId:String(gameId),staticTestEnv:null})
+  }))
+ ]);
+ for(const [name,result] of [['details',detail],['summary',summary],['ncaa-origin',raw]]){
+  log('NCAA_DATA',{name,id:gameId,status:result.status,data:result.status==='fulfilled'?JSON.stringify(result.value).slice(0,11500):String(result.reason)});
+ }
+}
+for(const res of await Promise.allSettled([inspectNcaa(),inspectSidearm()])){
+ if(res.status==='rejected')log('SOURCE_CHECK_ERROR',{reason:String(res.reason)});
+}

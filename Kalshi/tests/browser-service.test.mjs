@@ -66,3 +66,44 @@ test('market settlement separates unavailable queries and events with no contrac
  ]}));
  assert.equal(foreign.find(({period})=>period==='Final')?.state,'unavailable');
 });
+
+test('Little Rock at Arkansas State: announced final contracts, no H1 or H2',async()=>{
+ const suffix='26DEC06UALRARST',game='KXNCAAMBGAME-'+suffix,spread='KXNCAAMBSPREAD-'+suffix,total='KXNCAAMBTOTAL-'+suffix;
+ const eventTickers=[game,spread,total],calls=[];
+ const rows=await readMarketSettlement(game,async input=>{
+  const u=new URL(input);calls.push(u);
+  if(u.pathname.endsWith('/events'))return {events:[{event_ticker:game,markets:[{event_ticker:game,ticker:game+'-ARST',status:'active'}]}]};
+  return {markets:[]};
+ },{eventTickers});
+ assert.deepEqual(calls[0].searchParams.get('tickers').split(','),eventTickers);
+ assert.deepEqual(rows.map(x=>x.state),['not_advertised','not_advertised','pending']);
+ assert.deepEqual(calls.slice(1).map(x=>x.searchParams.get('event_ticker')).sort(),[spread,total].sort());
+});
+test('announced H1 omitted from events is queried directly',async()=>{
+ const game='KXNCAAMBGAME-26DEC06BUTUNC',h1='KXNCAAMB1H-26DEC06BUTUNC';
+ const rows=await readMarketSettlement(game,async input=>{
+  const u=new URL(input);
+  if(u.pathname.endsWith('/events'))return {events:[]};
+  const ticker=u.searchParams.get('event_ticker');
+  return {markets:[{event_ticker:ticker,ticker:ticker+'-A',status:'finalized'}]};
+ },{eventTickers:[game,h1]});
+ assert.equal(rows[0].state,'finalized');assert.equal(rows[1].state,'not_advertised');
+});
+test('44-44 survives empty PBP and service restart without becoming fresh evidence',async()=>{
+ const match={...event,kalshi:{id:'9dae4bc9-81c4-5e3b-97fd-f8e4aba4f2ab'}};
+ let current={status:'halftime',period:1,away_points:44,home_points:44,provider:'opticodds',last_updated_ts:1796592000};
+ let now=1796592000000;
+ const mem=new Map(),storage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+ const request=async u=>u.includes('/batch?')?{live_datas:[{milestone_id:match.kalshi.id,type:'basketball_game',details:current}]}:data(u);
+ const make=()=>createBrowserService(null,request,{now:()=>now,historyStorage:storage});
+ let service=make(),row=await service.scores(match,{fresh:true});
+ assert.deepEqual(row.scores.kalshi.h1,[44,44]);assert.deepEqual(row.halftimeHistory.record.score,[44,44]);
+ current={...current,status:'inprogress',period:2,away_points:58,home_points:61,period_remaining_time:'11:37',last_updated_ts:1796592827};now=1796592827000;
+ row=await make().scores(match,{fresh:true});
+ assert.equal(row.scores.kalshi.h1,null);assert.deepEqual(row.halftimeHistory.record.score,[44,44]);
+ current={...current,status:'halftime',period:1,away_points:43,home_points:44,last_updated_ts:1796592900};now=1796592900000;
+ row=await make().scores(match,{fresh:true});
+ assert.deepEqual(row.halftimeHistory.correction,{previous:[44,44],current:[43,44]});
+ current={...current,away_points:44,last_updated_ts:1796592000};
+ row=await make().scores(match,{fresh:true});assert.deepEqual(row.halftimeHistory.record.score,[43,44]);
+});

@@ -1,3 +1,9 @@
+## 0.0.19
+
+- Discover advertised period markets from milestone metadata; query omitted advertised events directly.
+- Retain H1 observations separately from fresh score consensus, with provider, timestamp and correction diagnostics.
+- Add regression coverage for Little Rock / Arkansas State and missing play-by-play.
+
 # Changelog
 
 ## 0.0.16

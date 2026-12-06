@@ -1,3 +1,4 @@
+import {createHalftimeHistory} from './halftime-history.js';
 import {readMarketSettlement} from './market-settlement.js';
 import {loadDailyEvents,easternDate} from './daily-events.js';
 import {normalizeEspn,normalizeFox,normalizeKalshi,compareScores,classifyVerification} from './score-normalizer.mjs';
@@ -46,7 +47,8 @@ export function adaptEspnSummary(payload,event){
  });
  return {id:String(h.id),date:c.date,competitions:[{...c,status:{...status,period},competitors}]};
 }
-export function createBrowserService(resolver,getJson=requestJson,{now=Date.now,identityTtl=300000,scoreTtl=15000}={}){
+export function createBrowserService(resolver,getJson=requestJson,{now=Date.now,identityTtl=300000,scoreTtl=15000,historyStorage=null}={}){
+ const history=createHalftimeHistory({storage:historyStorage,now});
  const days=new Map(),scoresCache=new Map(),inflight=new Map(),providerCache=new Map(),providerFlights=new Map();
  const eventKey=e=>[e.espn.id,e.fox.id,e.kalshi.id,e.espn.time,e.rover.away,e.rover.home].join('|');
  function trim(map,max){while(map.size>max)map.delete(map.keys().next().value);}
@@ -83,7 +85,7 @@ export function createBrowserService(resolver,getJson=requestJson,{now=Date.now,
   if(inflight.has(flightKey))return inflight.get(flightKey);
   if(!fresh){const cached=peekScore(event);if(cached)return Promise.resolve(cached);}
   const request=(async()=>{
-   const started=clock(),timing={},errors={},values={};
+   const started=clock(),observedAt=now(),timing={},errors={},values={};
    const urls={espn:espnBase+'/summary?event='+encodeURIComponent(event.espn.id),fox:'https://api.foxsports.com/bifrost/v1/cbk/event/'+encodeURIComponent(event.fox.id)+'/data?api-version=1.1&apikey='+encodeURIComponent(FOX_API_KEY),kalshi:kalshiBase+'/batch?milestone_ids='+encodeURIComponent(event.kalshi.id),kalshiPbp:kalshiBase+'/milestone/'+encodeURIComponent(event.kalshi.id)+'/game_stats'};
    const keys=Object.keys(urls);
    const results=await Promise.allSettled(keys.map(async p=>{const t=clock();try{return await readProvider(urls[p],fresh);}finally{timing[p]=Math.round(clock()-t);}}));
@@ -113,7 +115,8 @@ export function createBrowserService(resolver,getJson=requestJson,{now=Date.now,
     sourceStatus.kalshi=rows[0].details?.status;
     return score;
    });
-   const row={event,scores:s,errors,sourceStatus,scheduled,scheduledTime,comparison:compareScores([s.espn,s.fox,s.kalshi]),verification:classifyVerification(s),timing:{...timing,totalMs:Math.round(clock()-started),fresh}};
+   const halftimeHistory=history.update(key,s.kalshi,values.kalshi?.live_datas?.[0]?.details,{observedAt});
+   const row={event,scores:s,errors,sourceStatus,scheduled,scheduledTime,halftimeHistory,comparison:compareScores([s.espn,s.fox,s.kalshi]),verification:classifyVerification(s),timing:{...timing,totalMs:Math.round(clock()-started),fresh}};
    const final=['espn','fox','kalshi'].every(p=>s[p]?.state==='FINAL'&&!s[p].issue)&&!Object.keys(errors).length&&!Object.values(row.comparison).includes('MISMATCH');
    // A slow preview must never overwrite a newer manual snapshot.
    const old=scoresCache.get(key);
@@ -123,7 +126,7 @@ export function createBrowserService(resolver,getJson=requestJson,{now=Date.now,
   inflight.set(flightKey,request);return request;
  }
  function settlement(event,{fresh=false}={}){
-  return readMarketSettlement(event?.status==='MATCHED'?event.kalshi?.ticker:null,url=>readProvider(url,fresh));
+  return readMarketSettlement(event?.status==='MATCHED'?event.kalshi?.ticker:null,url=>readProvider(url,fresh),{eventTickers:event?.kalshi?.eventTickers});
  }
  return {daily,peekDay,candidates,peekScore,scores,settlement};
 }

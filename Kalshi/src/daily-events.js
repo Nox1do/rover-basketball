@@ -25,7 +25,7 @@ export function normalizeEvents(provider,payload,day){
     for(const s of payload.sectionList){if(s.id!==day.replaceAll("-",""))continue;if(!Array.isArray(s.events))throw Error("Invalid FOX section");for(const x of s.events){if(x.league!=="MCBB")continue;const t=x.entityLink?.layout?.tokens;if(!t||uri(t.eventUri,"events")!==String(t.id))continue;add(t.id,x.eventTime,uri(t.awayUri,"teams"),uri(t.homeUri,"teams"));}}
   }else if(provider==="kalshi"){
     if(!Array.isArray(payload?.milestones))throw Error("Invalid Kalshi milestones");
-    for(const x of payload.milestones){const d=x.details;if(x.type==="basketball_game"&&d?.league==="NCAAMB"&&/^KXNCAAMBGAME-/.test(d.main_game_event_ticker||""))add(x.id,x.start_date,d.away_team_id,d.home_team_id,{ticker:d.main_game_event_ticker});}
+    for(const x of payload.milestones){const d=x.details;if(x.type==="basketball_game"&&d?.league==="NCAAMB"&&/^KXNCAAMBGAME-/.test(d.main_game_event_ticker||""))add(x.id,x.start_date,d.away_team_id,d.home_team_id,{ticker:d.main_game_event_ticker,...(Array.isArray(x.related_event_tickers)&&Array.isArray(x.primary_event_tickers)?{eventTickers:[...new Set([...x.primary_event_tickers,...x.related_event_tickers])]}:{}),...(typeof d.tier==='string'?{tier:d.tier}:{}),...(typeof d.source==='string'?{source:d.source}:{})});}
   }else throw Error("Unknown provider");
   return [...result.values()];
 }

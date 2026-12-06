@@ -8,7 +8,9 @@ import {buildResultPlan,applyResultPlan,inspectSavedHalves,isCompletedRoverResul
 const resolver=createTeamResolver(__TEAM_MAP__);
 console.info('[Kalshi '+__VERSION__+'] Team crosswalk ready: '+resolver.size);
 const adapter=createRoverAdapter(__TEAM_NAMES__);
-const service=createBrowserService(resolver);
+let historyStorage=null;
+try{historyStorage=localStorage;}catch{}
+const service=createBrowserService(resolver,undefined,{historyStorage});
 const storageKey='rs-kalshi-cbb-overrides-v1';
 let overrides={};
 try{overrides=JSON.parse(localStorage.getItem(storageKey)||'{}')??{};}catch{}

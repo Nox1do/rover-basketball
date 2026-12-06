@@ -97,7 +97,8 @@ function savedRows(audit){
 function settlementRow(item){
  const {period,state,total,finalized,statuses}=item;
  const rows={
-  unlisted:['Sin mercado','La API no devolvió contratos para este periodo.'],
+  unlisted:['Sin contratos encontrados','La API no devolvió contratos para este periodo.'],
+  not_advertised:['Sin mercado anunciado','El milestone no anuncia contratos para este periodo.'],
   unavailable:['Consulta no disponible','No se pudo confirmar la liquidación.'],
   finalized:['Liquidado',total+' de '+total+' contratos liquidados.'],
   partial:['Liquidación parcial',finalized+' de '+total+' contratos liquidados.'],
@@ -116,10 +117,15 @@ export function logVerification(rover,row,reverse,plan,write,audit,settlement){
   const status=error?'Error de consulta':score?.issue?'Datos inconsistentes':!score?'Sin datos':
    foxFinalPending?'Final pendiente':score.live?.halftime?'Halftime':key==='espn'&&row.scheduled?'Programado':sourceStates[score.state]??'Sin confirmar';
   const notes=[origin&&'API: '+origin,error,score?.issue&&(scoreIssues[score.issue]??score.issue),
-   key==='kalshi'&&row.errors.kalshiPbp&&'Jugadas: '+row.errors.kalshiPbp];
+   key==='kalshi'&&row.errors.kalshiPbp&&'Jugadas: '+row.errors.kalshiPbp,
+   key==='kalshi'&&row.event?.kalshi?.tier&&'Tier: '+row.event.kalshi.tier,
+   key==='kalshi'&&row.event?.kalshi?.source&&'Milestone: '+row.event.kalshi.source];
   return {Fuente:name,Estado:status,H1:scoreText(score?.h1,reverse),H2:scoreText(score?.h2,reverse),
    OT:scoreText(score?.ot,reverse),Final:scoreText(score?.ft,reverse),Detalle:notes.filter(Boolean).join(' · ')};
  });
  console.info('[Kalshi] Verificación #'+rover.roverEventId+' · '+rover.away.roverName+' @ '+rover.home.roverName);
- console.table([...sources,...settlement.map(settlementRow),...savedRows(audit),{Fuente:'Rover',...roverRow(row,plan,write)}]);
+ const record=row.halftimeHistory?.record;
+ const correction=row.halftimeHistory?.correction;
+ const historyRows=record?[{Fuente:'Kalshi · H1 histórico',Estado:correction?'Corregido':row.scores.kalshi?.h1?'Observado':'Conservado',H1:scoreText(record.score,reverse),Detalle:[record.provider,record.evidence,new Date(record.sourceAt).toISOString(),'No es liquidación ni fuente fresca',correction&&'Anterior: '+scoreText(correction.previous,reverse),!row.scores.kalshi?.h1&&['espn','fox'].some(p=>row.scores[p]?.h1&&scoreText(row.scores[p].h1,false)!==scoreText(record.score,false))&&'Difiere de un parcial actual'].filter(Boolean).join(' · ')}]:[];
+ console.table([...sources,...historyRows,...settlement.map(settlementRow),...savedRows(audit),{Fuente:'Rover',...roverRow(row,plan,write)}]);
 }

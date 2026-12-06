@@ -35,11 +35,13 @@ function summarize(period,markets){
  return {period,state,total,finalized,statuses};
 }
 
-export async function readMarketSettlement(ticker,read){
+export async function readMarketSettlement(ticker,read,{eventTickers}={}){
  const suffix=/^KXNCAAMBGAME-(\d{2}[A-Z]{3}\d{2}[A-Z0-9]+)$/.exec(ticker??'')?.[1];
  if(!suffix)return Object.keys(seriesByPeriod).map(unavailable);
+ const advertised=Array.isArray(eventTickers)&&eventTickers.includes(ticker)&&eventTickers.every(t=>typeof t==='string');
+ const known=advertised?new Set(eventTickers):null;
  const expected=Object.entries(seriesByPeriod).map(([period,series])=>
-  [period,series.map(code=>'KXNCAAMB'+code+'-'+suffix)]
+  [period,series.map(code=>'KXNCAAMB'+code+'-'+suffix).filter(key=>!known||known.has(key))]
  );
  const requested=expected.flatMap(([,tickers])=>tickers);
  let events;
@@ -54,7 +56,8 @@ export async function readMarketSettlement(ticker,read){
  }
  return Promise.all(expected.map(async ([period,tickers])=>{
   try{
-   const found=tickers.flatMap(key=>events.has(key)?[events.get(key)]:[]);
+   if(known&&!tickers.length)return {period,state:'not_advertised'};
+   const found=tickers.flatMap(key=>events.has(key)?[events.get(key)]:known?[{event_ticker:key}]:[]);
    const markets=(await Promise.all(found.map(event=>eventMarkets(event,read)))).flat();
    return summarize(period,markets);
   }catch{

@@ -49,3 +49,15 @@ if(event?.status==='MATCHED'){
  log('PLAN',{ok:plan.ok,reason:plan.reason,phase:plan.phase});
 }
 await marketChecks;
+
+const kalshiBase='https://api.elections.kalshi.com/trade-api/v2';
+await Promise.allSettled([
+ ['Fairfield–Merrimack','bd994f55-2bea-594d-83ef-4f6ab1a92e09'],
+ ['Wake Forest–UMass','ce9a9c47-224a-5105-8657-38178c00b41e'],
+ ['Marist–Iona','611bfba3-4a1f-5406-ad7e-0215c2718b3d']
+].map(async ([game,id])=>{
+ const [raw,live]=await Promise.all([request(kalshiBase+'/milestones/'+id),request(kalshiBase+'/live_data/milestone/'+id)]);
+ const m=raw.milestone;
+ log('MILESTONE_METADATA',{game,sourceId:m.source_id,sourceIds:m.source_ids,details:m.details,related:m.related_event_tickers});
+ log('SINGLE_LIVE',{game,data:live});
+}));

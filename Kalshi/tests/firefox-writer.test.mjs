@@ -31,7 +31,12 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
  if(lag)l.details.status='inprogress';
  if(emptyPbp)p.pbp.periods=[];
  const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
- const page=await browser.newPage({timezoneId:'America/Santo_Domingo'}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const page=await browser.newPage({timezoneId:'America/Santo_Domingo'}),errors=[],openings=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('console',message=>{
+  const prefix='[Kalshi] Apertura ';
+  if(message.text().startsWith(prefix))openings.push(JSON.parse(message.text().slice(prefix.length)));
+ });
  const filters='<select id="'+(rv2?'rv2_categoria':'categoria')+'"><option>BASKETBALL</option><option>FOOTBALL</option></select><label for="league">LEAGUE</label><span '+(rv2?'id="rv2_ligaC"':'')+'><select id="league"><option>CBB</option><option>NBA</option></select></span><input id="'+(rv2?'rv2_fecha':'fecha')+'" name="fecha" value="2026-12-05"><button id="rv2_searchBtn">Search</button>';
  const names=rv2?['Villanova','Saint Josephs']:['691 Villanova','277 Saint Josephs'];if(reversed)names.reverse();
  const list='<table id="'+(rv2?'rv2_listContainer':'tablaEventos')+'"><tr '+(rv2?'id="rv2-row-100" class="rv2-event-row'+(identityDelayed?'':' rv2-selected')+'"':'tkt="100"')+'><td>100</td><td>'+names[0]+'</td><td>'+names[1]+'</td><td>05/12/2026</td></tr></table>';
@@ -56,10 +61,15 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
   await root.locator('.rs-cbb-refresh').waitFor();
   if(!holdInitial)await ready();
  }
- const openEditor=()=>page.evaluate(html=>document.body.insertAdjacentHTML('beforeend',html),editor);
+ const openEditor=(lateIdentity=false)=>page.evaluate(({html,lateIdentity})=>{
+  if(lateIdentity){
+   html=html.replace('type="hidden" name="evento[]" value="100"','type="text" hidden name="evento[]" value=""');
+  }
+  document.body.insertAdjacentHTML('beforeend',html);
+ },{html:editor,lateIdentity});
  const values=()=>page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('[id^="100"]')].filter(e=>'value'in e).map(e=>[e.id,e.value])));
  const update=async()=>{await root.locator('.rs-cbb-refresh').click();await page.waitForFunction(()=>!document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh')?.disabled);};
- return {page,root,errors,values,update,ready,openEditor};
+ return {page,root,errors,values,update,ready,openEditor,openings};
 }
 for(const rv2 of [false,true])test('Firefox '+(rv2?'RV2':'classic')+' explicit final fill, original field mapping and no submission',async t=>{
  const {page,values,update,errors}=await setup(t,{rv2,reversed:rv2});
@@ -162,6 +172,30 @@ test('Firefox mounts when Rover inserts the editor and shares its pending verifi
  await page.evaluate(()=>{window.hold=false;window.pending.splice(0).forEach(fn=>fn());});
  await page.waitForFunction(()=>document.getElementById('100-Estado')?.value==='3');
  assert.equal(await page.evaluate(()=>window.requestDetails.length),7);
+});
+
+test('Firefox shows a disabled bar before identity arrives through a direct input property',async t=>{
+ const {page,root,values,openEditor,openings}=await setup(t,{editorDelayed:true,polling:false});
+ await page.locator('tr[tkt="100"]').click();
+ await openEditor(true);
+ const badge=root.locator('[data-role="result-notice"]');
+ const button=root.locator('.rs-cbb-refresh');
+ await badge.waitFor({state:'visible',timeout:1500});
+ assert.equal(await badge.getAttribute('aria-label'),'Vinculando evento');
+ assert.equal(await button.isDisabled(),true);
+ assert.equal(await page.evaluate(()=>{
+  const identity=document.querySelector('input[name="evento[]"]');
+  identity.value='100';
+  return identity.getAttribute('value');
+ }),'');
+ await badge.filter({hasText:'Final 74-68'}).waitFor({timeout:1500});
+ assert.equal(await button.isEnabled(),true);
+ assert.equal((await values())['100-Estado'],'0');
+ assert.equal(openings[0].evento,'100');
+ const version=(await readFile(new URL('../VERSION',import.meta.url),'utf8')).trim();
+ assert.equal(openings[0].version,version);
+ assert.equal(openings[0].confirmacion_identidad,'fotograma');
+ assert.ok(openings[0].clic_barra_ms<=openings[0].clic_identidad_ms);
 });
 
 test('Firefox RV2 shows the bar while editor identity is still being confirmed',async t=>{

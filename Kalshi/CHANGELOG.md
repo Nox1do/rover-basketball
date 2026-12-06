@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.7
+
+- Show a disabled bar when the selected game's fields are visible while Rover confirms its identity. Check for direct property changes during the opening frames.
+- Log the script version and separate the editor, bar, identity check and result timings.
+
 ## 0.0.6
 
 - Mount the results bar as soon as Rover inserts the editor. In RV2, show the loading indicator with controls disabled while the event identity is being confirmed.

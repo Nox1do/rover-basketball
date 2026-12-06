@@ -1,4 +1,4 @@
-# Kalshi — CBB (0.0.6)
+# Kalshi — CBB (0.0.7)
 
 Independent project; CBB EF Score is unchanged. Independent userscript with verified GitHub distribution.
 
@@ -50,7 +50,7 @@ Search preloads event identities (5 min cache), indexed by Rover team pair.
 
 ## Result preparation (0.0.5)
 
-Selecting a row starts four fresh GETs in parallel (ESPN summary, FOX event, Kalshi live data and play-by-play). Refresh shares the selected row's pending verification. A complete result that already passed field validation can be reused once within five seconds from the start of that verification. Other clicks start a fresh verification. The bar mounts when the editor appears and updates in place. RV2 can show a disabled loading bar while the editor identity is being confirmed. Scheduled games display their ESPN start time in Eastern time. The console log `[Kalshi] Latencia` shows whether refresh used preparation and reports the time from click to field update.
+Selecting a row starts four fresh GETs in parallel (ESPN summary, FOX event, Kalshi live data and play-by-play). Refresh shares the selected row's pending verification. A complete result that already passed field validation can be reused once within five seconds from the start of that verification. Other clicks start a fresh verification. The bar mounts when the editor appears and updates in place. The bar can show a disabled loading state while the editor identity is being confirmed. The console log `[Kalshi] Apertura` measures the editor, bar, identity and final status from the same click. Scheduled games display their ESPN start time in Eastern time. The console log `[Kalshi] Latencia` shows whether refresh used preparation and reports the time from click to field update.
 
 ## Installation and automatic updates
 

@@ -22,6 +22,9 @@ function validatedHalftime(row){
  return row.status==='halftime'&&Number(row.period)===1&&row.delayed!==true&&row.pending!==true&&Number.isSafeInteger(row.away)&&row.away>=0&&Number.isSafeInteger(row.home)&&row.home>=0;
 }
 const recovery=[
+ ['typed-stats','/live_data/basketball_game/milestone/'+fairId+'/game_stats'],
+ ['typed-score','/live_data/basketball_game/milestone/'+fairId],
+ ['winner-series','/series/KXNCAAMBGAME'],
  ['event-range','/live_data/events/'+fairEvent+'?range=1h'],
  ['event-long-range','/live_data/events/'+fairEvent+'?range=1d'],
  ['stats','/live_data/milestone/'+fairId+'/game_stats'],
@@ -53,6 +56,16 @@ for(let i=0;i<9;i++){
  const rows=(batch.data?.live_datas??[]).map(board).filter(Boolean);
  const valid=rows.filter(validatedHalftime);
  const advanced=rows.filter(x=>saved.has(x.id)&&Number(x.period)>=2);
+ if(i===0||i===8){
+   log('BOARDS',rows.map(({id,status,period,clock,away,home,provider})=>[names.get(id),status,period,clock,away,home,provider,id]));
+   if(i===0){
+    const checks=rows.filter(x=>/optic/i.test(x.provider??'')).filter(x=>x.status!=='scheduled');
+    await Promise.all(checks.map(async row=>{
+      const stats=await get('/live_data/milestone/'+row.id+'/game_stats');
+      log('OPTIC_STATS',{name:names.get(row.id),id:row.id,period:row.period,apiStatus:stats.status,fields:Object.keys(stats.data??{}),periods:stats.data?.pbp?.periods?.length??0});
+    }));
+   }
+ }
  log('SAMPLE',{i,date:batch.date,status:batch.status,boards:rows.length,firstHalf:rows.filter(x=>x.period===1&&x.status==='inprogress').map(x=>({name:names.get(x.id),provider:x.provider,clock:x.clock})),nearStart:rows.filter(x=>x.period===2&&/^20:00$/.test(x.clock??'')).map(x=>({name:names.get(x.id),...x})),halftime:valid.map(x=>({name:names.get(x.id),...x})),fairfield:rows.find(x=>x.id===fairId)});
  for(const row of valid){
   const prior=saved.get(row.id);

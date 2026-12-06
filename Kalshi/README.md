@@ -1,4 +1,4 @@
-# Kalshi — CBB (0.0.11)
+# Kalshi — CBB (0.0.12)
 
 Independent project; CBB EF Score is unchanged. Independent userscript with verified GitHub distribution.
 
@@ -46,7 +46,7 @@ Only an explicit click on refresh fills the selected Rover form. Automatic linki
 
 ## Saved partials (0.0.10)
 
-Once the event and verified scores are loaded, Kalshi automatically checks Q2 (H1) for H1 completed and Q2/Q4 (H1/H2) for Finalized. This comparison uses the scores already obtained for the preview and leaves the form values intact. Refresh can repeat the check with fresh scores. The check uses the saved values shown in Rover with `Edited=0` and the scores accepted by the existing source checks. Differences block the write and tint only the affected inputs in translucent red. Each tint shows the saved and verified values on hover. The console entry `[Kalshi] Diferencia guardada` includes the event ID, timestamp, trigger and changed fields. The audit can verify H1 while H2 is pending. Amber identifies the disputed inputs. Hover to see the source values and the last confirmation recorded for the event in the current page session. A matching saved comparison clears the tint. Differences in an editor with unsaved changes are held for review without marking them as saved discrepancies.
+Once the event and verified scores are loaded, Kalshi automatically checks Q2 (H1) for H1 completed and Q2/Q4 (H1/H2) for Finalized. This comparison uses the scores already obtained for the preview and leaves the form values intact. Refresh can repeat the check with fresh scores. The check uses the saved values shown in Rover with `Edited=0` and the scores accepted by the existing source checks. Differences block the write and tint only the affected inputs in translucent red. Each tint shows the saved and verified values on hover. The console entry `[Kalshi] Diferencia guardada` includes the event ID, timestamp, trigger and changed fields. The audit can verify H1 while H2 is pending. Amber identifies the disputed inputs. Hover to see the source values and the last confirmation recorded for the event in the current page session. A matching saved comparison clears the tint. Rechecking with unsaved changes, unlinking an event, or losing the audit also clears stale tints. Differences in an editor with unsaved changes are held for review without marking them as saved discrepancies.
 
 ## Performance (0.0.2)
 

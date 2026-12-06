@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.12
+
+- Clear stale score warnings after an unsaved edit is rechecked, when unlinking a game, and when the current result cannot be audited. Preserve prior confirmations for later checks.
+
 ## 0.0.11
 
 - Keep the toolbar neutral during score warnings. Color the status badge and any affected score cells.

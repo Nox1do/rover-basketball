@@ -1,5 +1,4 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { normalizeKalshi } from '../src/score-normalizer.mjs';
 
 const root = 'https://api.elections.kalshi.com/trade-api/v2';
 const from = '2026-12-05T05:00:00Z';
@@ -29,7 +28,7 @@ for(let page=0;page<8;page++){
  for(const m of list){
   const ticker=m.details?.main_game_event_ticker??m.related_event_tickers?.find(t=>t.startsWith('KXNCAAMBGAME-'));
   if(m.start_date>=from&&m.start_date<to&&ticker&&/^KXNCAAMBGAME-26DEC0[56]/.test(ticker)){
-   catalog.set(m.id,{id:m.id,title:m.title,ticker,start:m.start_date,away:m.details?.away_team_id,home:m.details?.home_team_id,related:m.related_event_tickers??[]});
+   catalog.set(m.id,{id:m.id,title:m.title,ticker,start:m.start_date,away:m.details?.away_team_id,home:m.details?.home_team_id,tier:m.details?.tier,registration:m.details?.source,sourceIds:m.source_ids??{},related:m.related_event_tickers??[]});
   }
  }
  cursor=r.data.cursor;
@@ -46,70 +45,47 @@ const fixtures=[...catalog.values()].filter(m=>{
 });
 if(fixtures.length<20)throw Error('Expected at least 20 closed scoreboards, found '+fixtures.length);
 out('AUDIT_COHORT',{from,to,missingTeamIds:fixtures.filter(m=>!m.away||!m.home).length,dates:[...new Set(results.map(x=>x.date))],catalog:catalog.size,scoreboards:boards.size,closed:fixtures.length});
-const series=[
- 'GAME','SPREAD','TOTAL','1H','1HWINNER','1HSPREAD','1HTOTAL','1HTEAMTOTAL','HTEAMTOTAL',
- '2H','2HSPREAD','2HTOTAL','2HTEAMTOTAL'
-];
-const marketStatus=new Set();
-const marketChecks=series.flatMap(product=>chunks(fixtures,35).map(games=>[product,games]));
-const marketBatches=[];
-for(const block of chunks(marketChecks,3)){
- marketBatches.push(...await Promise.all(block.map(async ([product,games])=>{
- const seriesTicker='KXNCAAMB'+product;
- const expected=games.map(m=>m.ticker.replace('KXNCAAMBGAME',seriesTicker));
- const r=await get(query('/events',{limit:'200',series_ticker:seriesTicker,tickers:expected.join(',')}));
- if(r.data.cursor)throw Error('Unexpected pagination for '+seriesTicker);
- const requested=new Set(expected);
- const returned=(r.data.events??[]).map(e=>e.event_ticker);
- const hits=returned.filter(t=>requested.has(t));
- for(const t of hits)marketStatus.add(t);
- return {product,checked:games.length,hits:hits.length,unrequested:returned.length-hits.length};
- })));
- await wait(400);
-}
-const allSuffix=fixtures.map(m=>m.ticker);
-const spot=await Promise.all([
- ['GAME','KXNCAAMBGAME-26DEC06WAKEMASS'],['1H','KXNCAAMB1H-26DEC06WAKEMASS'],['2HTOTAL','KXNCAAMB2HTOTAL-26DEC06WAKEMASS'],
- ['GAME','KXNCAAMBGAME-26DEC06FAIRMRMK'],['1H','KXNCAAMB1H-26DEC06FAIRMRMK']
-].map(async ([product,ticker])=>{
- const r=await get('/events/'+ticker,true);
- return {product,ticker,direct:r.status,queryHit:marketStatus.has(ticker),inCohort:allSuffix.includes(ticker.replace('KXNCAAMB'+product+'-','KXNCAAMBGAME-'))};
-}));
-if(spot.some(x=>x.inCohort&&((x.direct===200)!==x.queryHit)))throw Error('Bulk lookup disagrees with direct lookup '+JSON.stringify(spot));
-if(fixtures.filter(f=>marketStatus.has(f.ticker)).length!==fixtures.length)throw Error('Some fixture markets did not match bulk lookup');
-out('AUDIT_MARKETS',{batches:marketBatches,spot});
-const halves={
- h1:['1H','1HWINNER','1HSPREAD','1HTOTAL','1HTEAMTOTAL','HTEAMTOTAL'],
- h2:['2H','2HSPREAD','2HTOTAL','2HTEAMTOTAL']
-};
-const checked=[];
+const captures=[];
+const examples=['26DEC06FAIRMRMK','26DEC06WAKEMASS','26DEC06MRSTIONA','26DEC06MSMCAN','26DEC05DREXLAS','26DEC05UTSAUSA','26DEC05XAVCIN'];
 for(const batch of chunks(fixtures,5)){
- const rows=await Promise.all(batch.map(async m=>{
-  const live=boards.get(m.id);
-  const stats=await get('/live_data/milestone/'+m.id+'/game_stats',true);
-  const s=live.details;
-  const periods=(stats.data.pbp?.periods??[]).filter(p=>p.events?.length).map(p=>p.period_number).sort((a,b)=>a-b);
-  const found=product=>marketStatus.has(m.ticker.replace('KXNCAAMBGAME','KXNCAAMB'+product));
-  const h1Markets=halves.h1.filter(found),h2Markets=halves.h2.filter(found);
-  if(!m.away||!m.home)throw Error('Missing Kalshi team IDs for '+m.ticker);
-  const normalized=normalizeKalshi(live,stats.data,{status:'MATCHED',kalshi:{id:m.id,away:m.away,home:m.home},kalshiOrder:{awayIndex:0,homeIndex:1}});
-  if(periods.includes(1)&&periods.includes(2)&&!normalized.h2){
-   const edge=(play)=>play&&[play.clock,play.away_points,play.home_points,play.event_type,play.attribution===m.away?'away':play.attribution===m.home?'home':null];
-   const framing=(stats.data.pbp?.periods??[]).slice().sort((a,b)=>a.period_number-b.period_number).map(p=>{
-    const ps=(p.events??[]).filter(x=>Number.isSafeInteger(x.sequence)&&Number.isInteger(x.away_points)&&Number.isInteger(x.home_points)).sort((a,b)=>a.sequence-b.sequence);
-    return [p.period_number,edge(ps[0]),edge(ps.at(-1))];
-   });
-   out('AUDIT_BOUNDARIES',{title:m.title,ticker:m.ticker,framing,ft:normalized.ft,h1:normalized.h1,h1Markets});
-  }
-  return {title:m.title,ticker:m.ticker,provider:s.provider??'unknown',h1Markets,h2Markets,periods,status:normalized.state,
-   fullMarkets:['GAME','SPREAD','TOTAL'].filter(found),statusHttp:stats.status,pending:s.result_pending===true,
-   ft:normalized.ft,h1:normalized.h1,h2:normalized.h2,issue:normalized.issue,evidence:normalized.evidence};
+ const next = await Promise.all(batch.map(async m=>{
+  const board=boards.get(m.id)?.details??{};
+  const pbp=await get('/live_data/milestone/'+m.id+'/game_stats',true);
+  const periods=(pbp.data.pbp?.periods??[]).map(p=>[p.period_number,p.events?.length??0]);
+  const first=pbp.data.pbp?.periods?.flatMap(p=>p.events??[]).find(e=>e&&typeof e==='object')??{};
+  const row={
+   name:m.title,ticker:m.ticker,id:m.id,tier:m.tier??'unknown',registration:m.registration??'unknown',
+   sourceIds:m.sourceIds,sourceKeys:Object.keys(m.sourceIds).sort(),provider:board.provider??'unknown',
+   h1h2:periods.some(([n,c])=>n===1&&c>0)&&periods.some(([n,c])=>n===2&&c>0),periods,
+   signature:{
+    lastPlay:typeof board.last_play==='string'&&board.last_play.length>0,
+    txSeq:Number.isFinite(board.txodds_seq),txLastPlayId:board.txodds_last_play_id??null,
+    statsPerformCursor:board.statsperform_play_cursor??null,lastEventTime:board.last_event_created_ts??null
+   },pbpRootKeys:Object.keys(pbp.data),pbpFields:Object.keys(pbp.data.pbp??{}),playFields:Object.keys(first),
+   score:[board.away_points,board.home_points],related:m.related
+  };
+  out('SOURCE_GAME',row);
+  return row;
  }));
- for(const row of rows){out('AUDIT_GAME',row);checked.push(row);}
- if(checked.length<fixtures.length)await wait(300);
+ captures.push(...next);
+ if(captures.length<fixtures.length)await wait(300);
 }
-const stats=xs=>({n:xs.length,h1Market:xs.filter(r=>r.h1Markets.length).length,h2Market:xs.filter(r=>r.h2Markets.length).length,
- noPeriods:xs.filter(r=>!r.periods.length).length,rawBoth:xs.filter(r=>r.periods.includes(1)&&r.periods.includes(2)).length,
- usableH1:xs.filter(r=>r.h1).length,usableH2:xs.filter(r=>r.h2).length,usableFT:xs.filter(r=>r.ft).length,pending:xs.filter(r=>r.pending).length});
-out('AUDIT_SUMMARY',{all:stats(checked),providers:Object.fromEntries(Object.entries(groups(checked,r=>r.provider)).map(([k,v])=>[k,stats(v)])),
- cohorts:Object.fromEntries(Object.entries(groups(checked,r=>[r.provider,r.h1Markets.length?'H1-market':'no-H1-market',r.h2Markets.length?'H2-market':'no-H2-market'].join('/'))).map(([k,v])=>[k,stats(v)]))});
+function summarized(xs){
+ return {n:xs.length,h1h2:xs.filter(r=>r.h1h2).length,
+  lastPlay:xs.filter(r=>r.signature.lastPlay).length,txSeq:xs.filter(r=>r.signature.txSeq).length,
+  source6:xs.filter(r=>r.sourceKeys.includes('source_6_id')).length,tiers:[...new Set(xs.map(r=>r.tier))].sort()};
+}
+const summaryBy=(selector)=>Object.fromEntries(Object.entries(groups(captures,selector)).map(([k,v])=>[k,summarized(v)]));
+out('SOURCE_SUMMARY',{provider:summaryBy(r=>r.provider),byIds:summaryBy(r=>r.provider+'/'+r.sourceKeys.join(',')),
+byTier:summaryBy(r=>r.provider+'/'+r.tier),registration:summaryBy(r=>r.registration)});
+for(const selected of captures.filter(row=>examples.some(s=>row.ticker.endsWith(s)))){
+ const r=await get('/milestones/'+selected.id);
+ const m=r.data.milestone;
+ const aliases=await Promise.all(selected.related.map(related=>get(query('/milestones',{related_event_ticker:related,limit:100})).then(d=>[related,(d.data.milestones??[]).map(x=>[x.id,x.type])])));
+ out('DIRECT_MILESTONE',{name:selected.name,checked:m?.id===selected.id,direct:m?.source_ids??{},context:{tier:m?.details?.tier,source:m?.details?.source,playerMappings:Object.keys(m?.details?.player_id_mapping??{}).length},aliases});
+}
+const directOptic=await Promise.all(captures.filter(x=>x.ticker.endsWith('26DEC06FAIRMRMK')||x.ticker.endsWith('26DEC06WAKEMASS')).map(async row=>{
+ const r=await fetch('https://api.opticodds.com/api/v3/fixtures/results?'+new URLSearchParams({fixture_id:row.sourceIds.source_2_id??''}),{signal:AbortSignal.timeout(10000)});
+ return {name:row.name,fixtureId:row.sourceIds.source_2_id,status:r.status};
+}));
+out('DIRECT_OPTIC',directOptic);

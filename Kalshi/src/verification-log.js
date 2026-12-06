@@ -118,6 +118,7 @@ export function logVerification(rover,row,reverse,plan,write,audit,settlement){
    foxFinalPending?'Final pendiente':score.live?.halftime?'Halftime':key==='espn'&&row.scheduled?'Programado':sourceStates[score.state]??'Sin confirmar';
   const notes=[origin&&'API: '+origin,error,score?.issue&&(scoreIssues[score.issue]??score.issue),
    key==='kalshi'&&row.errors.kalshiPbp&&'Jugadas: '+row.errors.kalshiPbp,
+   key==='kalshi'&&row.kalshiProvider&&'Proveedor: '+row.kalshiProvider,
    key==='kalshi'&&row.event?.kalshi?.tier&&'Tier: '+row.event.kalshi.tier,
    key==='kalshi'&&row.event?.kalshi?.source&&'Milestone: '+row.event.kalshi.source];
   return {Fuente:name,Estado:status,H1:scoreText(score?.h1,reverse),H2:scoreText(score?.h2,reverse),

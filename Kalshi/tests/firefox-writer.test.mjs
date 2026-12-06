@@ -542,14 +542,16 @@ for(const foxFinalPending of [false,true])test('Firefox logs the saved H1 and th
  assert.match(await badge.getAttribute('title'),/Bloqueo: WAITING_FINAL/);
  await page.waitForFunction(()=>window.verificationTables.length>0);
  const tables=await page.evaluate(()=>window.verificationTables);
- assert.deepEqual(tables.at(-1),[
+ const historyRows=tables.at(-1).filter(row=>row.Fuente==='Kalshi · H1 histórico');
+ for(const row of historyRows){assert.equal(row.H1,'35-30');assert.match(row.Detalle,/No es liquidación ni fuente fresca/);}
+ assert.deepEqual(tables.at(-1).filter(row=>row.Fuente!=='Kalshi · H1 histórico'),[
   {Fuente:'ESPN',Estado:'Final confirmado',H1:'35-30',H2:'39-38',OT:'0-0',Final:'74-68',Detalle:'API: STATUS_FINAL'},
   foxFinalPending
    ?{Fuente:'FOX',Estado:'Final pendiente',H1:'—',H2:'—',OT:'—',Final:'—',Detalle:'API: FINAL'}
    :{Fuente:'FOX',Estado:'Final confirmado',H1:'35-30',H2:'39-38',OT:'0-0',Final:'74-68',Detalle:'API: FINAL'},
   {Fuente:'Kalshi',Estado:foxFinalPending?'En vivo':'Final pendiente',H1:'35-30',H2:'—',OT:'—',Final:'—',Detalle:'API: '+(foxFinalPending?'inprogress':'closed')},
   {Fuente:'Kalshi · Liquidación H1',Estado:'Liquidado',Detalle:'1 de 1 contratos liquidados.'},
-  {Fuente:'Kalshi · Liquidación H2',Estado:'Sin mercado',Detalle:'La API no devolvió contratos para este periodo.'},
+  {Fuente:'Kalshi · Liquidación H2',Estado:'Sin contratos encontrados',Detalle:'La API no devolvió contratos para este periodo.'},
   {Fuente:'Kalshi · Liquidación Final',Estado:'Liquidación pendiente',Detalle:'Estados de los contratos · closed'},
   foxFinalPending
    ?{Fuente:'Rover',Estado:'H1 guardado pendiente',H1:'35-30',Detalle:'Falta confirmar el H1 en FOX.'}

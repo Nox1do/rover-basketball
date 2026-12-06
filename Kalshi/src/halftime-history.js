@@ -8,7 +8,7 @@ export function createHalftimeHistory({storage=null,now=Date.now}={}){
  const memory=new Map();
  function valid(row){
   return row&&validPair(row.score)&&allowedEvidence.has(row.evidence)&&
-   Number.isFinite(row.observedAt)&&Number.isFinite(row.sourceAt)&&
+   Number.isFinite(row.observedAt)&&Number.isFinite(new Date(row.sourceAt).getTime())&&
    typeof row.provider==='string'&&now()-row.observedAt<=maxAge&&row.observedAt<=now();
  }
  function load(){

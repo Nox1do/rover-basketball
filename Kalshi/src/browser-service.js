@@ -116,7 +116,8 @@ export function createBrowserService(resolver,getJson=requestJson,{now=Date.now,
     return score;
    });
    const halftimeHistory=history.update(key,s.kalshi,values.kalshi?.live_datas?.[0]?.details,{observedAt});
-   const row={event,scores:s,errors,sourceStatus,scheduled,scheduledTime,halftimeHistory,comparison:compareScores([s.espn,s.fox,s.kalshi]),verification:classifyVerification(s),timing:{...timing,totalMs:Math.round(clock()-started),fresh}};
+   const kalshiProvider=typeof values.kalshi?.live_datas?.[0]?.details?.provider==='string'?values.kalshi.live_datas[0].details.provider:null;
+   const row={event,scores:s,errors,sourceStatus,scheduled,scheduledTime,halftimeHistory,kalshiProvider,comparison:compareScores([s.espn,s.fox,s.kalshi]),verification:classifyVerification(s),timing:{...timing,totalMs:Math.round(clock()-started),fresh}};
    const final=['espn','fox','kalshi'].every(p=>s[p]?.state==='FINAL'&&!s[p].issue)&&!Object.keys(errors).length&&!Object.values(row.comparison).includes('MISMATCH');
    // A slow preview must never overwrite a newer manual snapshot.
    const old=scoresCache.get(key);

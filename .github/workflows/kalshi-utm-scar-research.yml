@@ -1,0 +1,16 @@
+name: Kalshi UT Martin halftime research
+on:
+  push:
+    branches:
+      - research/kalshi-utm-scar-h1
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node Kalshi/research/utm-scar-halftime.mjs

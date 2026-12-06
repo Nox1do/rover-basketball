@@ -1,4 +1,4 @@
-# Kalshi — CBB (0.0.4)
+# Kalshi — CBB (0.0.5)
 
 Independent project; CBB EF Score is unchanged. Independent userscript with verified GitHub distribution.
 
@@ -46,7 +46,11 @@ Only an explicit click on refresh fills the selected Rover form. Automatic linki
 
 ## Performance (0.0.2)
 
-Search preloads event identities (5 min cache), indexed by Rover team pair. Selection displays the verified link before score requests complete and reuses final or 15-second preview snapshots. Explicit refresh uses four parallel GETs (ESPN summary, FOX event, Kalshi single-event batch, Kalshi game_stats) without reloading a warm daily schedule. Tampermonkey nocache/revalidate are enabled for fresh requests. Separate preview/fresh single-flight keys prevent preview data from authorizing writes. Console `[Kalshi] Latencia` records per-endpoint and total elapsed time; actual network latency depends on providers. Existing guarded writer is unchanged.
+Search preloads event identities (5 min cache), indexed by Rover team pair.
+
+## Result preparation (0.0.5)
+
+Selecting a row starts four fresh GETs in parallel (ESPN summary, FOX event, Kalshi live data and play-by-play). Refresh shares the selected row's pending verification. A complete result that already passed field validation can be reused once within five seconds from the start of that verification. Other clicks start a fresh verification. The bar updates in place, and scheduled games display their ESPN start time in Eastern time. The console log `[Kalshi] Latencia` shows whether refresh used preparation and reports the time from click to field update.
 
 ## Installation and automatic updates
 

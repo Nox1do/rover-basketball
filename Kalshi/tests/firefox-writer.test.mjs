@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {firefox} from 'playwright';
-async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false}={}){
+async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,reversed=false,alreadyFinal=false,lag=false,emptyPbp=false,holdInitial=false,editorDelayed=false,timeValid=true}={}){
  const source=await readFile(new URL('../dist/Kalshi.user.js',import.meta.url),'utf8');
  const master=JSON.parse(await readFile(new URL('../data/cbb-team-crosswalk.json',import.meta.url),'utf8'));
  const a=master.teams['691'],h=master.teams['277'],id='401929280',fid='270567',kid='bc7ac172-8b8f-5586-a9ad-4bdbca6b8abb',time='2026-12-06T00:30:00Z';
  const e={id,date:time,status:{period:2,type:{name:'STATUS_FINAL',state:'post',completed:true}},competitions:[{competitors:[{homeAway:'away',team:{id:a.espn_id},score:'74',linescores:[{period:1,value:35},{period:2,value:39}]},{homeAway:'home',team:{id:h.espn_id},score:'68',linescores:[{period:1,value:30},{period:2,value:38}]}]}]};
+ e.competitions[0].timeValid=timeValid;
  const f={header:{id:fid,eventStatus:3,statusLine:'FINAL',leftTeam:{uri:'basketball/cbk/teams/'+a.fox_id,name:'VILL',score:74},rightTeam:{uri:'basketball/cbk/teams/'+h.fox_id,name:'JOES',score:68}},linescore:{headers:[{columns:[{index:0},{index:1,text:'1'},{index:2,text:'2'},{index:3,text:'T'}]}],rows:[{columns:['VILL','35','39','74'].map((text,index)=>({index,text}))},{columns:['JOES','30','38','68'].map((text,index)=>({index,text}))}]}};
  const k={id:kid,type:'basketball_game',start_date:time,details:{league:'NCAAMB',main_game_event_ticker:'KXNCAAMBGAME-26DEC05JOESVILL',away_team_id:h.kalshi_id,home_team_id:a.kalshi_id}};
  const l={type:'basketball_game',milestone_id:kid,details:{status:'closed',period:2,away_points:68,home_points:74,period_remaining_time:'0:00'}};
@@ -20,30 +21,44 @@ async function setup(t,{rv2=false,phase='FINAL',mismatch=false,missing=false,rev
   for(const row of f.linescore.rows){row.columns[2].text='';row.columns[3].text=row.columns[1].text;}
   l.details.status='halftime';l.details.period=1;l.details.away_points=30;l.details.home_points=35;p.pbp.periods=p.pbp.periods.slice(0,1);
  }
+ if(phase==='PRE'||phase==='POSTPONED'){
+  const postponed=phase==='POSTPONED';
+  e.status={period:0,type:{name:postponed?'STATUS_POSTPONED':'STATUS_SCHEDULED',state:'pre',completed:false}};
+  f.header.eventStatus=0;f.header.statusLine=postponed?'POSTPONED':'SCHEDULED';
+  l.details.status=postponed?'postponed':'scheduled';l.details.period=0;p.pbp.periods=[];
+ }
  if(mismatch)l.details.home_points+=1;
  if(lag)l.details.status='inprogress';
  if(emptyPbp)p.pbp.periods=[];
  const browser=await firefox.launch({headless:true});t.after(()=>browser.close());
- const page=await browser.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const page=await browser.newPage({timezoneId:'America/Santo_Domingo'}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  const filters='<select id="'+(rv2?'rv2_categoria':'categoria')+'"><option>BASKETBALL</option><option>FOOTBALL</option></select><label for="league">LEAGUE</label><span '+(rv2?'id="rv2_ligaC"':'')+'><select id="league"><option>CBB</option><option>NBA</option></select></span><input id="'+(rv2?'rv2_fecha':'fecha')+'" name="fecha" value="2026-12-05"><button id="rv2_searchBtn">Search</button>';
  const names=rv2?['Villanova','Saint Josephs']:['691 Villanova','277 Saint Josephs'];if(reversed)names.reverse();
  const list='<table id="'+(rv2?'rv2_listContainer':'tablaEventos')+'"><tr '+(rv2?'id="rv2-row-100" class="rv2-event-row rv2-selected"':'tkt="100"')+'><td>100</td><td>'+names[0]+'</td><td>'+names[1]+'</td><td>05/12/2026</td></tr></table>';
  const inputs=['T1','T2'].flatMap(side=>['Q1','Q2','Q3','Q4','OT','TOT'].map(q=>'<input id="100'+side+q+'Basq" value="9">')).join('');
  const editor='<form id="form"><div id="'+(rv2?'rv2_editor':'resEditContainer')+'"><input type="hidden" name="evento[]" value="100"><input type="hidden" id="100-Edited" value="0"><table><tr><td>'+inputs+'<select id="100-Estado">'+['0','1','2','3','4'].map(v=>'<option value="'+v+'" '+(v===(alreadyFinal?'3':'0')?'selected':'')+'>'+v+'</option>').join('')+'</select></td></tr></table></div></form>';
- await page.setContent(filters+list+editor);
+ await page.setContent(filters+list+(editorDelayed?'':editor));
  if(missing)await page.locator('[id="100T2Q4Basq"]').evaluate(e=>e.remove());
  await page.evaluate(({e,f,k,l,p,fox,rv2,holdInitial})=>{
+  const realNow=Date.now;
+  window.advanceClock=ms=>{Date.now=()=>realNow()+ms;};
   if(rv2){window._rv2_currentEvento='100';window.unsafeWindow=window;}
   window.requests=[];window.submitEvents=0;window.fieldEvents=[];window.hold=holdInitial;window.pending=[];
-  document.getElementById('form').addEventListener('submit',ev=>{ev.preventDefault();window.submitEvents++;});
+  document.addEventListener('submit',ev=>{ev.preventDefault();window.submitEvents++;});
   for(const type of ['input','change'])document.addEventListener(type,ev=>window.fieldEvents.push([ev.target.id,type]));
   window.GM_xmlhttpRequest=o=>{window.requests.push(o.method);window.requestDetails??=[];window.requestDetails.push({url:o.url,nocache:o.nocache});const u=o.url;const data=u.includes('scoreboard?')?{events:[e]}:u.includes('/summary?')?{header:{id:e.id,league:{id:'41'},competitions:[{...e.competitions[0],id:e.id,date:e.date,status:e.status}]}}:u.includes('scores-segment')?fox:u.includes('/milestones?')?{milestones:[k]}:u.includes('/batch?')?{live_datas:[l]}:u.includes('/game_stats')?p:f;const deliver=()=>o.onload({status:200,responseText:JSON.stringify(data),finalUrl:u});if(window.hold)window.pending.push(deliver);else queueMicrotask(deliver);};
  },{e,f,k,l,p,fox,rv2,holdInitial});
  await page.addScriptTag({content:source});
- const root=page.locator('#rs-kalshi-cbb-ui');await root.locator('.rs-cbb-refresh').waitFor();if(!holdInitial)await page.waitForFunction(()=>{const el=document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh');const bar=document.querySelector('#rs-kalshi-cbb-ui');return el&&!el.disabled&&bar?.getAttribute('aria-busy')==='false';});
+ const root=page.locator('#rs-kalshi-cbb-ui');
+ const ready=()=>page.waitForFunction(()=>{const el=document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh');const bar=document.querySelector('#rs-kalshi-cbb-ui');return el&&!el.disabled&&bar?.getAttribute('aria-busy')==='false';});
+ if(!editorDelayed){
+  await root.locator('.rs-cbb-refresh').waitFor();
+  if(!holdInitial)await ready();
+ }
+ const openEditor=()=>page.evaluate(html=>document.body.insertAdjacentHTML('beforeend',html),editor);
  const values=()=>page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('[id^="100"]')].filter(e=>'value'in e).map(e=>[e.id,e.value])));
  const update=async()=>{await root.locator('.rs-cbb-refresh').click();await page.waitForFunction(()=>!document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh')?.disabled);};
- return {page,root,errors,values,update};
+ return {page,root,errors,values,update,ready,openEditor};
 }
 for(const rv2 of [false,true])test('Firefox '+(rv2?'RV2':'classic')+' explicit final fill, original field mapping and no submission',async t=>{
  const {page,values,update,errors}=await setup(t,{rv2,reversed:rv2});
@@ -62,12 +77,12 @@ for(const opts of [{mismatch:true},{missing:true},{phase:'H1',alreadyFinal:true}
 });
 test('Firefox missing Kalshi PBP permits double partials when triple FT confirmed',async t=>{const {values,update}=await setup(t,{emptyPbp:true});await update();assert.equal((await values())['100-Estado'],'3');});
 test('Firefox delayed response after filter change does not fill stale editor',async t=>{
- const {page,root,values}=await setup(t);const before=await values();await page.evaluate(()=>{window.hold=true;});await root.locator('.rs-cbb-refresh').click();await page.selectOption('#league','NBA');await root.waitFor({state:'detached'});await page.evaluate(()=>{window.hold=false;window.pending.splice(0).forEach(fn=>fn());});await page.waitForTimeout(300);assert.deepEqual(await values(),before);
+ const {page,root,values}=await setup(t);const before=await values();await page.evaluate(()=>{window.advanceClock(6_000);window.hold=true;});await root.locator('.rs-cbb-refresh').click();await page.waitForFunction(()=>window.pending.length===4);await page.selectOption('#league','NBA');await root.waitFor({state:'detached'});await page.evaluate(()=>{window.hold=false;window.pending.splice(0).forEach(fn=>fn());});await page.waitForTimeout(300);assert.deepEqual(await values(),before);
 });
 
-test('Firefox refresh uses four fresh direct requests and no new schedule queries',async t=>{
+test('Firefox expired preparation triggers four fresh direct requests with no new schedule queries',async t=>{
  const {page,update}=await setup(t);
- const before=await page.evaluate(()=>window.requestDetails.length);
+ const before=await page.evaluate(()=>{window.advanceClock(6_000);return window.requestDetails.length;});
  await update();
  const after=await page.evaluate(n=>window.requestDetails.slice(n),before);
  assert.equal(after.length,4);assert.ok(after.every(x=>x.nocache===true));
@@ -95,7 +110,7 @@ test('Firefox compact animated spinner replaces linking, preview and refresh tex
  assert.equal(await spinner.count(),0);
  assert.equal(await root.getAttribute('aria-busy'),'false');
  const before=await values();
- await page.evaluate(()=>{window.hold=true;});
+ await page.evaluate(()=>{window.advanceClock(6_000);window.hold=true;});
  await root.locator('.rs-cbb-refresh').click();
  await spinner.waitFor({state:'visible'});
  assert.equal(await badge.getAttribute('aria-label'),'Actualizando resultado');
@@ -110,4 +125,52 @@ test('Firefox compact animated spinner replaces linking, preview and refresh tex
  assert.equal(await spinner.count(),0);
  assert.equal(await root.getAttribute('aria-busy'),'false');
  assert.equal((await values())['100-Estado'],'3');
+});
+
+test('Firefox applies a recent verified final without new network calls or remounting the controls',async t=>{
+ const {page,root,values,update}=await setup(t);
+ const before=await page.evaluate(()=>{
+  window.originalRefresh=document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh');
+  return window.requestDetails.length;
+ });
+ await update();
+ assert.equal((await values())['100-Estado'],'3');
+ assert.equal(await page.evaluate(()=>window.requestDetails.length),before);
+ assert.equal(await root.locator('.rs-cbb-refresh').evaluate(el=>el===window.originalRefresh),true);
+ assert.equal(await page.evaluate(()=>window.submitEvents),0);
+ await update();
+ assert.equal(await page.evaluate(()=>window.requestDetails.length),before+4);
+});
+
+test('Firefox starts before the editor opens and shares its pending verification with refresh',async t=>{
+ const {page,root,values,openEditor}=await setup(t,{editorDelayed:true});
+ await page.waitForFunction(()=>window.requestDetails?.length===3);
+ await page.evaluate(()=>{window.hold=true;});
+ await page.locator('tr[tkt="100"]').click();
+ await page.waitForFunction(()=>window.pending.length===4);
+ assert.equal(await root.count(),0);
+ await openEditor();
+ const button=root.locator('.rs-cbb-refresh');
+ await button.click();
+ await page.waitForFunction(()=>document.querySelector('#rs-kalshi-cbb-ui .rs-cbb-refresh')?.disabled);
+ assert.equal((await values())['100-Estado'],'0');
+ const requests=await page.evaluate(()=>window.requestDetails.slice(3));
+ assert.equal(requests.length,4);
+ assert.ok(requests.every(request=>request.nocache===true));
+ await page.evaluate(()=>{window.hold=false;window.pending.splice(0).forEach(fn=>fn());});
+ await page.waitForFunction(()=>document.getElementById('100-Estado')?.value==='3');
+ assert.equal(await page.evaluate(()=>window.requestDetails.length),7);
+});
+
+for(const [options,label] of [
+ [{phase:'PRE'},/^Inicio 7:30.*ET$/],
+ [{phase:'PRE',timeValid:false},/^Hora de inicio por confirmar$/],
+ [{phase:'POSTPONED'},/^Estado sin confirmar$/]
+])test('Firefox scheduled start display '+JSON.stringify(options),async t=>{
+ const {root,values,update}=await setup(t,options);
+ const badge=root.locator('[data-role="result-notice"]');
+ await badge.filter({hasText:label}).waitFor();
+ const before=await values();
+ await update();
+ assert.deepEqual(await values(),before);
 });

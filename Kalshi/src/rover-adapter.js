@@ -1104,5 +1104,5 @@ export function createRoverAdapter(teamNames){
     }
 
 
-return {getRoverViewKind,getEventListRoot,getEditorContainer,getEventRows,getEditorEventId,getCurrentRoverEvent,getContextSelect,getDateInput,getIsoDate,isCBBView,parseEventIdFromRow,contextGate,clean};
+return {getRoverViewKind,getEventListRoot,getEditorContainer,getEventRows,getEditorEventId,getCurrentRoverEvent,getContextSelect,getDateInput,getIsoDate,isCBBView,parseEventIdFromRow,parseRoverRow,contextGate,clean};
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.5
+
+- Start fresh ESPN, FOX and Kalshi verification as the selected row opens. Refresh shares the pending request or uses a verified result once within five seconds of the request start.
+- Keep the compact bar mounted while status and scores change. Show the scheduled start in Eastern time for pregame events.
+
 ## 0.0.4
 
 - Replace transient linking, preview and update text with a compact animated CSS spinner. Keep the verified result and error messages, existing controls, accessibility labels and reduced-motion support. No networking or score-writing changes.

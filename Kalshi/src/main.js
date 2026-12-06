@@ -15,13 +15,21 @@ const signature=r=>[r.view,r.roverEventId,r.date,r.away.roverCode,r.home.roverCo
 const getOverride=r=>Object.hasOwn(overrides,signature(r))?overrides[signature(r)]:null;
 function setOverride(r,value){if(value)overrides[signature(r)]=value;else delete overrides[signature(r)];try{localStorage.setItem(storageKey,JSON.stringify(overrides));}catch{}}
 let seq=0,lastKey='',current=null,selection='',filterSignature='',staleRows=[],searchRequested=false;
+let prepared=null;
+const preparedTtlMs=5_000;
+const startTimeFormat=new Intl.DateTimeFormat('es-DO',{
+ timeZone:'America/New_York',hour:'numeric',minute:'2-digit',hour12:true
+});
 const ui=createRoverUi(adapter,onClick);
 const filter=()=>[adapter.getContextSelect('CATEGORY')?.value,adapter.getContextSelect('LEAGUE')?.value,adapter.getDateInput()?.value].join('|');
-function invalidate(){seq++;lastKey='';current=null;ui.remove();}
+function invalidate(){seq++;lastKey='';current=null;prepared=null;ui.remove();}
+function mapped(r){
+ return r?.date&&resolver.find('rover',r.away.roverCode)&&resolver.find('rover',r.home.roverCode);
+}
 function selected(){
  if(adapter.contextGate.dirty||!adapter.isCBBView())return null;
  const r=adapter.getCurrentRoverEvent();
- if(!r?.valid||!r.date||!resolver.find('rover',r.away.roverCode)||!resolver.find('rover',r.home.roverCode))return null;
+ if(!r?.valid||!mapped(r))return null;
  if(selection&&selection!==r.roverEventId)return null;
  return r;
 }
@@ -42,9 +50,51 @@ function notice(row,reverse,write=null){
  if(s.espn?.state==='FINAL'||s.fox?.state==='FINAL'||s.kalshi?.state==='FINAL')return {notice:'Esperando confirmación · Final',noticeClass:'is-waiting',tooltip:title};
  if(s.espn?.h1&&s.fox?.h1)return {notice:'H1 '+text('h1'),noticeClass:'is-live',tooltip:title};
  if(Object.values(s).some(x=>x?.state==='LIVE'))return {notice:'EN VIVO',noticeClass:'is-live',tooltip:title};
- return {notice:Object.keys(row.errors).length?'Fuente no disponible':'No iniciado',noticeClass:'is-pre',tooltip:title};
+ if(row.scheduled){
+  const time=Date.parse(row.scheduledTime);
+  return {notice:Number.isFinite(time)?'Inicio '+startTimeFormat.format(time)+' ET':'Hora de inicio por confirmar',noticeClass:'is-pre',tooltip:title};
+ }
+ return {notice:Object.keys(row.errors).length?'Fuente no disponible':'Estado sin confirmar',noticeClass:'is-pre',tooltip:title};
 }
-async function refresh(r,{fresh=false,manual=false,apply=false}={}){
+function linkedEvents(candidates,override){
+ return override?.mode==='manual'?candidates.filter(event=>event.espn.id===override.id):candidates;
+}
+function preparationFor(r,event){
+ return prepared?.key===signature(r)&&prepared.event===event?prepared:null;
+}
+function isRecent(entry){
+ const age=Date.now()-entry.started;
+ return age>=0&&age<=preparedTtlMs;
+}
+function prepare(r,event){
+ const previous=preparationFor(r,event);
+ if(previous&&(!previous.row||isRecent(previous)))return previous;
+ const entry={key:signature(r),event,started:Date.now(),row:null};
+ entry.promise=service.scores(event,{fresh:true}).then(row=>{
+  entry.row=row;
+  return row;
+ },error=>{
+  if(prepared===entry)prepared=null;
+  throw error;
+ });
+ prepared=entry;
+ return entry;
+}
+function prewarmRow(row){
+ if(adapter.contextGate.dirty||!adapter.isCBBView()||filter()!==filterSignature)return;
+ const r=adapter.parseRoverRow(row);
+ if(!r?.validIdentity||!mapped(r)||getOverride(r)?.mode==='disabled')return;
+ const token=seq,context=filter(),day=service.peekDay(r.date);
+ const start=snapshot=>{
+  if(token!==seq||context!==filter()||adapter.contextGate.dirty||
+     (selection||adapter.getEditorEventId())!==r.roverEventId)return;
+  const list=linkedEvents(service.candidates(snapshot,r),getOverride(r));
+  if(list.length===1&&getOverride(r)?.mode!=='disabled')void prepare(r,list[0]).promise.catch(()=>{});
+ };
+ if(day)start(day);
+ else void service.daily(r.date).then(start).catch(()=>{});
+}
+async function refresh(r,{manual=false,apply=false}={}){
  const token=++seq,ov=getOverride(r),mode=ov?.mode==='manual'?'MANUAL':'AUTO',started=performance.now();
  if(ov?.mode==='disabled'){ui.render(r,{mode:'OFF',fieldClass:'rs-cbb-field-disabled',notice:'AUTO desactivado',rightAction:'auto'});return;}
  const warm=current&&signature(current.rover)===signature(r)?current.snapshot:service.peekDay(r.date);
@@ -55,22 +105,40 @@ async function refresh(r,{fresh=false,manual=false,apply=false}={}){
   const candidates=service.candidates(snapshot,r);
   current={snapshot,candidates,rover:r};
   if(manual){ui.render(r,{mode,fieldClass:'rs-cbb-field-manual',notice:'Vinculación manual'});ui.manual(r,candidates);return;}
-  const list=ov?.mode==='manual'?candidates.filter(e=>e.espn.id===ov.id):candidates;
+  const list=linkedEvents(candidates,ov);
   if(list.length!==1){ui.render(r,{mode,fieldClass:'rs-cbb-field-error',notice:list.length?'Partido ambiguo':'Sin vínculo automático'});return;}
   const event=list[0],reverse=event.rover.away!==r.away.roverCode;
   const label=r.away.roverName+' @ '+r.home.roverName+' — ESPN #'+event.espn.id;
   const base={mode,message:label,eventId:event.espn.id,reverse,fieldClass:mode==='MANUAL'?'rs-cbb-field-manual':''};
-  const cached=service.peekScore(event);
-  if(!apply&&cached){ui.render(r,{...base,...notice(cached,reverse)});console.info('[Kalshi] Vínculo/caché',r.roverEventId,Math.round(performance.now()-started)+' ms');return;}
-  // The link is visible immediately; only explicit writes disable controls.
-  ui.render(r,{...base,loading:apply?'Actualizando resultado':'Consultando marcadores',busy:apply,tooltip:cached?'Vista anterior disponible; actualización fresca en curso.':'Vínculo verificado por IDs. Consulta de marcadores en curso.'});
-  const row=await service.scores(event,{fresh:apply});
+  let pending,requestMode;
+  if(apply){
+   const entry=preparationFor(r,event);
+   prepared=null;
+   if(entry&&!entry.row){
+    pending=entry.promise;
+    requestMode='preparación en curso';
+   }else if(entry&&isRecent(entry)&&!Object.keys(entry.row.errors).length&&buildResultPlan(r,entry.row).ok){
+    pending=entry.promise;
+    requestMode='preparado';
+   }else{
+    pending=service.scores(event,{fresh:true});
+    requestMode='consulta nueva';
+   }
+  }else{
+   const entry=prepare(r,event);
+   pending=entry.promise;
+   requestMode=entry.row?'preparado':'preparando';
+  }
+  if(requestMode!=='preparado'){
+   ui.render(r,{...base,loading:apply?'Actualizando resultado':'Consultando marcadores',busy:apply,tooltip:'Vínculo verificado por IDs. Consulta de marcadores en curso.'});
+  }
+  const row=await pending;
   if(!still(r,token))return;
   let write=null;
   if(apply){const plan=buildResultPlan(r,row);write=plan.ok?applyResultPlan(adapter,plan,()=>still(r,token)):plan;}
   if(!still(r,token))return;
   ui.render(r,{...base,...notice(row,reverse,write)});
-  console.info('[Kalshi] Latencia',JSON.stringify({...row.timing,uiMs:Math.round(performance.now()-started)}));
+  console.info('[Kalshi] Latencia',JSON.stringify({...row.timing,requestMode,uiMs:Math.round(performance.now()-started)}));
   console.info('[Kalshi] Verificación',r.roverEventId,row,write);
  }catch(e){
   if(still(r,token))ui.render(r,{mode,fieldClass:'rs-cbb-field-error',notice:'No se pudo comparar',noticeClass:'is-error',tooltip:String(e)});
@@ -83,16 +151,16 @@ async function onClick(e){
  const r=selected();if(!r||ui.root()?.dataset.roverEventId!==r.roverEventId)return;
  const action=button.dataset.kalshiAction;
  if(action==='open-espn'){const id=button.dataset.kalshiEspnEventId;if(/^\d+$/.test(id))window.open('https://www.espn.com/mens-college-basketball/game/_/gameId/'+id,'_blank','noopener,noreferrer');return;}
- if(action==='update-result'){await refresh(r,{fresh:true,apply:true});return;}
- if(action==='unlink'){setOverride(r,{mode:'disabled'});await refresh(r);return;}
- if(action==='auto'){setOverride(r,null);await refresh(r,{fresh:true});return;}
+ if(action==='update-result'){await refresh(r,{apply:true});return;}
+ if(action==='unlink'){prepared=null;setOverride(r,{mode:'disabled'});await refresh(r);return;}
+ if(action==='auto'){setOverride(r,null);await refresh(r);return;}
  if(action==='manual-search'){await refresh(r,{manual:true});return;}
  if(action==='manual-cancel'){ui.root()?.querySelector('.rs-cbb-manual-panel')?.remove();return;}
  if(action==='manual-save'||action==='manual-id-save'){
   const input=ui.root()?.querySelector(action==='manual-save'?'[data-role="manual-select"]':'[data-role="manual-id"]');
   const id=input?.value.trim(),matches=current?.candidates?.filter(x=>x.espn.id===id)??[];
   if(!current||signature(current.rover)!==signature(r)||matches.length!==1){const p=ui.root()?.querySelector('[data-role="manual-preview"]');if(p)p.textContent='ID no verificado para estos equipos y fecha.';return;}
-  setOverride(r,{mode:'manual',id});await refresh(r);
+  prepared=null;setOverride(r,{mode:'manual',id});await refresh(r);
  }
 }
 let preloadKey='';
@@ -119,7 +187,8 @@ document.addEventListener('click',e=>{
  const row=e.target.closest('tr[tkt],tr.rv2-event-row');
  if(row&&adapter.getEventListRoot()?.contains(row)){
   const id=adapter.parseEventIdFromRow(row);
-  if(id&&id!==adapter.getEditorEventId()){selection=id;invalidate();}
+  if(id&&id!==adapter.getEditorEventId()&&selection!==id){selection=id;invalidate();}
+  if(id)prewarmRow(row);
  }
  const control=e.target.closest('button,input[type="button"],input[type="submit"],a');
  if(control&&!adapter.getEditorContainer()?.contains(control)&&(control.id==='rv2_searchBtn'||/^(SEARCH|BUSCAR)$/i.test((control.value||control.textContent||'').trim()))){searchRequested=true;selection='';invalidate();preload(true);}

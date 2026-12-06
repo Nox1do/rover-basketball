@@ -88,15 +88,24 @@ export function createBrowserService(resolver,getJson=requestJson,{now=Date.now,
    const results=await Promise.allSettled(keys.map(async p=>{const t=clock();try{return await readProvider(urls[p],fresh);}finally{timing[p]=Math.round(clock()-t);}}));
    results.forEach((x,i)=>{const p=keys[i];if(x.status==='fulfilled')values[p]=x.value;else errors[p]=errorText(x.reason);});
    const s={};
+   let scheduled=false,scheduledTime=null;
    function normalize(p,fn){try{s[p]=fn();}catch(e){errors[p]=errorText(e);}}
-   if(values.espn)normalize('espn',()=>normalizeEspn(adaptEspnSummary(values.espn,event),event));
+   if(values.espn)normalize('espn',()=>{
+    const summary=adaptEspnSummary(values.espn,event);
+    const competition=summary.competitions[0];
+    const score=normalizeEspn(summary,event);
+    const state=competition.status.type;
+    scheduled=state?.state==='pre'&&['STATUS_SCHEDULED','STATUS_PRE_GAME'].includes(state.name);
+    if(scheduled&&competition.timeValid!==false)scheduledTime=summary.date;
+    return score;
+   });
    if(values.fox)normalize('fox',()=>normalizeFox(values.fox,event));
    if(values.kalshi)normalize('kalshi',()=>{
     const rows=values.kalshi.live_datas;
     if(!Array.isArray(rows)||rows.length!==1||rows[0].milestone_id!==event.kalshi.id)throw Error('Unexpected Kalshi live milestone');
     return normalizeKalshi(rows[0],values.kalshiPbp??null,event);
    });
-   const row={event,scores:s,errors,comparison:compareScores([s.espn,s.fox,s.kalshi]),verification:classifyVerification(s),timing:{...timing,totalMs:Math.round(clock()-started),fresh}};
+   const row={event,scores:s,errors,scheduled,scheduledTime,comparison:compareScores([s.espn,s.fox,s.kalshi]),verification:classifyVerification(s),timing:{...timing,totalMs:Math.round(clock()-started),fresh}};
    const final=['espn','fox','kalshi'].every(p=>s[p]?.state==='FINAL'&&!s[p].issue)&&!Object.keys(errors).length&&!Object.values(row.comparison).includes('MISMATCH');
    // A slow preview must never overwrite a newer manual snapshot.
    const old=scoresCache.get(key);

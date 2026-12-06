@@ -179,6 +179,8 @@ const STYLE_ID='rs-kalshi-cbb-style';
                 cursor: pointer;
             }
 
+            #${UI_ID} .rs-cbb-order-notice[hidden] { display: none; }
+
             #${UI_ID} .rs-cbb-order-notice:hover {
                 background: #ffe8b5;
                 text-decoration: underline;
@@ -370,46 +372,19 @@ const STYLE_ID='rs-kalshi-cbb-style';
         document.head.appendChild(style);
     }
 
-    function compactLinkRow({
-        mode,
-        fieldClass = "",
-        fieldText,
-        title = "",
-        rightAction = "unlink",
-        orderNotice = "",
-        espnEventId = ""
-    }) {
-        const modeText = mode
-            ? `<span class="rs-cbb-label-mode">${escapeHtml(mode)}</span>`
-            : "";
-
-        const rightButton = rightAction === "auto"
-            ? `<button class="rs-cbb-icon-btn rs-cbb-auto-btn" data-kalshi-action="auto" title="Reactivar vínculo automático">AUTO</button>`
-            : `<button class="rs-cbb-icon-btn rs-cbb-unlink" data-kalshi-action="unlink" title="Desvincular / desactivar AUTO">×</button>`;
-
-        const orderBadge = orderNotice && espnEventId
-            ? `<button type="button"
-                       class="rs-cbb-order-notice"
-                       data-kalshi-action="open-espn"
-                       data-kalshi-espn-event-id="${escapeHtml(espnEventId)}"
-                       title="Orden HOME/AWAY invertido entre Rover y ESPN. Clic para abrir el evento en ESPN.">${escapeHtml(orderNotice)}</button>`
-            : "";
-
-        return `
-            <div class="rs-cbb-link-row">
-                <div class="rs-cbb-label">CBB${modeText}</div>
-                <div class="rs-cbb-field ${fieldClass}" title="${escapeHtml(title || "Información del vínculo Kalshi")}">
-                    <span class="rs-cbb-field-main">${fieldText}</span>
-                    ${orderBadge}
-                    <span class="rs-cbb-result-notice" data-role="result-notice"></span>
-                </div>
-                <button class="rs-cbb-icon-btn rs-cbb-refresh" data-kalshi-action="update-result" title="Actualizar campos con resultados verificados; no guarda">↻</button>
-                <button class="rs-cbb-icon-btn rs-cbb-edit" data-kalshi-action="manual-search" title="Editar vínculo ESPN / FOX / Kalshi">✎</button>
-                ${rightButton}
-            </div>
-        `;
-    }
-
+const compactLinkRow=`
+ <div class="rs-cbb-link-row">
+  <div class="rs-cbb-label">CBB<span class="rs-cbb-label-mode"></span></div>
+  <div class="rs-cbb-field">
+   <span class="rs-cbb-field-main"></span>
+   <button type="button" class="rs-cbb-order-notice" data-kalshi-action="open-espn" title="Orden HOME/AWAY invertido entre Rover y ESPN. Clic para abrir el evento en ESPN.">Orden invertido</button>
+   <span class="rs-cbb-result-notice" data-role="result-notice"></span>
+  </div>
+  <button type="button" class="rs-cbb-icon-btn rs-cbb-refresh" data-kalshi-action="update-result" title="Actualizar campos con resultados verificados; no guarda">↻</button>
+  <button type="button" class="rs-cbb-icon-btn rs-cbb-edit" data-kalshi-action="manual-search" title="Editar vínculo ESPN / FOX / Kalshi">✎</button>
+  <button type="button" class="rs-cbb-icon-btn" data-role="link-action"></button>
+ </div>
+`;
 
 export function createRoverUi(adapter,onClick){
 const {getEditorContainer,getRoverViewKind,clean}=adapter;
@@ -454,7 +429,13 @@ function remove(){root()?.remove();}
 function mount(rover){
  installStyles();
  const container=getEditorContainer();if(!container)return null;
- let el=root();if(!el||!container.contains(el)){el=document.createElement('div');el.id=UI_ID;el.addEventListener('click',onClick);}
+ let el=root();
+ if(!el||!container.contains(el)){
+  el=document.createElement('div');
+  el.id=UI_ID;
+  el.innerHTML=compactLinkRow;
+  el.addEventListener('click',onClick);
+ }
  el.dataset.roverEventId=rover.roverEventId;el.dataset.roverView=getRoverViewKind();
  const anchor=findUiAnchor(rover.roverEventId);
  if(anchor?.parentNode){if(el.nextSibling!==anchor||el.parentNode!==anchor.parentNode)anchor.parentNode.insertBefore(el,anchor);}
@@ -463,18 +444,49 @@ function mount(rover){
 }
 function render(rover,{mode='AUTO',message='',notice='',noticeClass='is-pre',fieldClass='',eventId='',reverse=false,busy=false,loading='',tooltip='',rightAction='unlink'}={}){
  const el=mount(rover);if(!el)return;
- el.innerHTML=compactLinkRow({mode,fieldClass,fieldText:escapeHtml(message||rover.away.roverName+' @ '+rover.home.roverName),title:tooltip||'Kalshi · verificación de resultados',rightAction,orderNotice:reverse?'Orden invertido':'',espnEventId:eventId});
- const badge=el.querySelector('[data-role="result-notice"]');
+ el.querySelector('.rs-cbb-manual-panel')?.remove();
+ const field=el.querySelector('.rs-cbb-field');
+ const title=tooltip||'Kalshi · verificación de resultados';
+ el.querySelector('.rs-cbb-label-mode').textContent=mode;
+ field.className='rs-cbb-field'+(fieldClass?' '+fieldClass:'');
+ field.title=title;
+ field.querySelector('.rs-cbb-field-main').textContent=message||rover.away.roverName+' @ '+rover.home.roverName;
+
+ const order=field.querySelector('.rs-cbb-order-notice');
+ order.hidden=!reverse||!eventId;
+ order.dataset.kalshiEspnEventId=eventId;
+ const link=el.querySelector('[data-role="link-action"]');
+ const auto=rightAction==='auto';
+ link.className='rs-cbb-icon-btn '+(auto?'rs-cbb-auto-btn':'rs-cbb-unlink');
+ link.dataset.kalshiAction=rightAction;
+ link.textContent=auto?'AUTO':'×';
+ link.title=auto?'Reactivar vínculo automático':'Desvincular / desactivar AUTO';
+
+ const badge=field.querySelector('[data-role="result-notice"]');
  el.setAttribute('aria-busy',loading?'true':'false');
+ badge.className='rs-cbb-result-notice';
  if(loading){
   badge.classList.add('is-loading');
   badge.setAttribute('role','status');
   badge.setAttribute('aria-label',loading);
   badge.title=loading;
-  const spinner=document.createElement('span');spinner.className='rs-cbb-spinner';spinner.setAttribute('aria-hidden','true');badge.appendChild(spinner);
- }else if(notice){badge.textContent=notice;badge.classList.add(noticeClass);badge.title=tooltip;}
- el.querySelectorAll('button').forEach(b=>{b.type='button';b.disabled=busy;});
+  if(!badge.querySelector('.rs-cbb-spinner')){
+   badge.textContent='';
+   const spinner=document.createElement('span');
+   spinner.className='rs-cbb-spinner';
+   spinner.setAttribute('aria-hidden','true');
+   badge.appendChild(spinner);
+  }
+ }else{
+  badge.removeAttribute('role');
+  badge.removeAttribute('aria-label');
+  badge.textContent=notice;
+  badge.title=notice?title:'';
+  if(notice)badge.classList.add(noticeClass);
+ }
+ el.querySelectorAll('button').forEach(button=>{button.disabled=busy;});
 }
+
 function manual(rover,candidates){
  const el=mount(rover);if(!el)return;
  el.querySelector('.rs-cbb-manual-panel')?.remove();

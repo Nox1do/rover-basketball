@@ -1,0 +1,16 @@
+name: Vermont Florida score research
+on:
+  push:
+    branches:
+      - research/kalshi-vermont-florida
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node Kalshi/research/vermont-florida.mjs

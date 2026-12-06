@@ -17,7 +17,7 @@ const header = [
   '// @name         Kalshi',
   '// @namespace    https://roversport.net/',
   '// @version      ' + version,
-  '// @description  CBB ESPN / FOX / Kalshi score verification; read-only preview.',
+  '// @description  CBB ESPN / FOX / Kalshi score verification and guarded result-field fill.',
   '// @match        https://www.roversport.net/adm/es/*',
   '// @match        https://roversport.net/adm/es/*',
   '// @match        https://www.roversport.lol/adm/es/*',

@@ -39,3 +39,7 @@ The normalizer now accepts corroborated cross-period cumulative scores for final
 ## Rover preview
 
 The browser bundle reuses CBB EF Score 0.0.18 compact bar styles and classic/RV2 identity adapter. It reads only the selected event, uses a short daily cache, exposes the three scores in the tooltip and console, and isolates manual/disabled overrides. The refresh button is read-only; there are no writes to score inputs, no submit, and no automatic publication. A manual ID must match the verified date and teams. Use only the preview artifact until the write workflow has been explicitly tested and approved.
+
+## Guarded field filling
+
+Only an explicit click on refresh fills the selected Rover form. Automatic linking and manual binding never write scores. A final needs complete consistent ESPN and FOX splits plus confirmed Kalshi FT; missing individual Kalshi partials allow ESPN/FOX agreement. Every available disagreement blocks. H1 needs ESPN/FOX confirmed H1 and live Kalshi state, with any available Kalshi H1 agreeing. The writer verifies all original controls, blocks H1 downgrade from final, stages values and dispatches input/change events. Q2=H1, Q4=H2, Q1/Q3=0, OT aggregate, TOT=FT; status 2/3 and Edited=1 on changes. No submit, save or ticket processing. Do not run competing writers together. Browser tests use simulated Rover editors; real environment validation is still required.

@@ -2,6 +2,7 @@ import {createTeamResolver} from './team-resolver.js';
 import {createRoverAdapter} from './rover-adapter.js';
 import {createRoverUi} from './rover-ui.js';
 import {createBrowserService} from './browser-service.js';
+import {buildResultPlan,applyResultPlan} from './result-writer.js';
 
 const resolver=createTeamResolver(__TEAM_MAP__);
 console.info('[Kalshi '+__VERSION__+'] Team crosswalk ready: '+resolver.size);
@@ -24,14 +25,16 @@ function selected(){
  if(selection&&selection!==r.roverEventId)return null;
  return r;
 }
-const still=(r,token)=>{const next=selected();return token===seq&&next&&signature(next)===signature(r);};
+const still=(r,token)=>{const next=selected();return token===seq&&filter()===filterSignature&&next&&signature(next)===signature(r);};
 const scoreText=(v,reverse)=>Array.isArray(v)?(reverse?[v[1],v[0]]:v).join('-'):'—';
-function notice(row,reverse){
+function notice(row,reverse,write=null){
  const s=row.scores,v=row.verification;
  const text=(f)=>scoreText(s.espn?.[f],reverse);
- const title=['ESPN','FOX','Kalshi'].map(p=>p+': '+['h1','h2','ot','ft'].map(f=>f.toUpperCase()+' '+scoreText(s[p.toLowerCase()]?.[f],reverse)).join(' | ')).concat(Object.entries(v).map(([f,x])=>f.toUpperCase()+': '+x),Object.entries(row.errors).map(([p,e])=>p+': '+e),['Solo lectura; no se modificó Rover.']).join('\n');
+ const title=['ESPN','FOX','Kalshi'].map(p=>p+': '+['h1','h2','ot','ft'].map(f=>f.toUpperCase()+' '+scoreText(s[p.toLowerCase()]?.[f],reverse)).join(' | ')).concat(Object.entries(v).map(([f,x])=>f.toUpperCase()+': '+x),Object.entries(row.errors).map(([p,e])=>p+': '+e),[write?.ok?(write.changed?'Formulario actualizado; falta Guardar Resultados.':'Rover ya tenía esos valores.'):'No se modificó Rover.',write&&!write.ok?'Bloqueo: '+write.reason:'']).join('\n');
+ if(write&&!write.ok&&['MISSING_OR_DUPLICATE_CONTROLS','INVALID_CONTROLS','WRITE_REJECTED','EDITOR_CHANGED_DURING_WRITE','ROVER_STATUS_BLOCKED','ROVER_ALREADY_FINAL','EVENT_CHANGED','TEAM_ID_MAPPING_FAILED'].includes(write.reason))return {notice:write.reason==='ROVER_ALREADY_FINAL'?'Rover ya está en final':'No se pudo llenar',noticeClass:'is-error',tooltip:title};
  if(Object.values(v).includes('MISMATCH'))return {notice:'Fuentes no coinciden',noticeClass:'is-error',fieldClass:'rs-cbb-field-error',tooltip:title};
  if(s.espn?.state==='FINAL'&&s.fox?.state==='FINAL'){
+  if(s.kalshi?.state!=='FINAL'||v.ft!=='TRIPLE_MATCH')return {notice:'Esperando a Kalshi · Final',noticeClass:'is-waiting',tooltip:title};
   const complete=['h1','h2','ot','ft'].every(f=>['TRIPLE_MATCH','ESPN_FOX_MATCH'].includes(v[f]));
   if(!complete)return {notice:'Parciales incompletos',noticeClass:'is-waiting',tooltip:title};
   return {notice:'H1 '+text('h1')+' | Final '+text('ft'),noticeClass:'is-final',tooltip:title};
@@ -41,7 +44,7 @@ function notice(row,reverse){
  if(Object.values(s).some(x=>x?.state==='LIVE'))return {notice:'EN VIVO',noticeClass:'is-live',tooltip:title};
  return {notice:Object.keys(row.errors).length?'Fuente no disponible':'No iniciado',noticeClass:'is-pre',tooltip:title};
 }
-async function refresh(r,{fresh=false,manual=false}={}){
+async function refresh(r,{fresh=false,manual=false,apply=false}={}){
  const token=++seq,ov=getOverride(r),mode=ov?.mode==='manual'?'MANUAL':'AUTO';
  if(ov?.mode==='disabled'){ui.render(r,{mode:'OFF',fieldClass:'rs-cbb-field-disabled',notice:'AUTO desactivado',rightAction:'auto'});return;}
  ui.render(r,{mode,fieldClass:'rs-cbb-field-loading',notice:'Consultando ESPN, FOX y Kalshi…',busy:true});
@@ -56,9 +59,12 @@ async function refresh(r,{fresh=false,manual=false}={}){
   const event=list[0],reverse=event.rover.away!==r.away.roverCode;
   const row=await service.scores(snapshot,event);
   if(!still(r,token))return;
+  let write=null;
+  if(apply){const plan=buildResultPlan(r,row);write=plan.ok?applyResultPlan(adapter,plan,()=>still(r,token)):plan;}
+  if(!still(r,token))return;
   const label=r.away.roverName+' @ '+r.home.roverName+' — ESPN #'+event.espn.id;
-  ui.render(r,{mode,message:label,eventId:event.espn.id,reverse,fieldClass:mode==='MANUAL'?'rs-cbb-field-manual':'',...notice(row,reverse)});
-  console.info('[Kalshi] Verificación',r.roverEventId,row);
+  ui.render(r,{mode,message:label,eventId:event.espn.id,reverse,fieldClass:mode==='MANUAL'?'rs-cbb-field-manual':'',...notice(row,reverse,write)});
+  console.info('[Kalshi] Verificación',r.roverEventId,row,write);
  }catch(e){
   if(still(r,token))ui.render(r,{mode,fieldClass:'rs-cbb-field-error',notice:'No se pudo comparar',noticeClass:'is-error',tooltip:String(e)});
  }
@@ -70,7 +76,7 @@ async function onClick(e){
  const r=selected();if(!r||ui.root()?.dataset.roverEventId!==r.roverEventId)return;
  const action=button.dataset.kalshiAction;
  if(action==='open-espn'){const id=button.dataset.kalshiEspnEventId;if(/^\d+$/.test(id))window.open('https://www.espn.com/mens-college-basketball/game/_/gameId/'+id,'_blank','noopener,noreferrer');return;}
- if(action==='update-result'){await refresh(r,{fresh:true});return;}
+ if(action==='update-result'){await refresh(r,{fresh:true,apply:true});return;}
  if(action==='unlink'){setOverride(r,{mode:'disabled'});await refresh(r);return;}
  if(action==='auto'){setOverride(r,null);await refresh(r,{fresh:true});return;}
  if(action==='manual-search'){await refresh(r,{manual:true});return;}

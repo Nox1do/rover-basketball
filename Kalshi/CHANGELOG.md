@@ -14,3 +14,5 @@
 - Integrate corroborated finalized-game PBP continuity and score provenance; classify dual vs triple agreement without publishing results.
 
 - Add original compact CBB EF Score visual shell with isolated DOM/storage, classic/RV2 adapter, and read-only selected-event verification.
+
+- Add explicit guarded H1/final result field filling; preserve original mapping and never submit. Verify triple FT and dual/triple partial agreement.

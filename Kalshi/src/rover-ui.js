@@ -373,7 +373,7 @@ const STYLE_ID='rs-kalshi-cbb-style';
                     ${orderBadge}
                     <span class="rs-cbb-result-notice" data-role="result-notice"></span>
                 </div>
-                <button class="rs-cbb-icon-btn rs-cbb-refresh" data-kalshi-action="update-result" title="Consultar y verificar las tres fuentes (solo lectura)">↻</button>
+                <button class="rs-cbb-icon-btn rs-cbb-refresh" data-kalshi-action="update-result" title="Actualizar campos con resultados verificados; no guarda">↻</button>
                 <button class="rs-cbb-icon-btn rs-cbb-edit" data-kalshi-action="manual-search" title="Editar vínculo ESPN / FOX / Kalshi">✎</button>
                 ${rightButton}
             </div>
@@ -433,7 +433,7 @@ function mount(rover){
 }
 function render(rover,{mode='AUTO',message='',notice='',noticeClass='is-pre',fieldClass='',eventId='',reverse=false,busy=false,tooltip='',rightAction='unlink'}={}){
  const el=mount(rover);if(!el)return;
- el.innerHTML=compactLinkRow({mode,fieldClass,fieldText:escapeHtml(message||rover.away.roverName+' @ '+rover.home.roverName),title:tooltip||'Kalshi · solo lectura',rightAction,orderNotice:reverse?'Orden invertido':'',espnEventId:eventId});
+ el.innerHTML=compactLinkRow({mode,fieldClass,fieldText:escapeHtml(message||rover.away.roverName+' @ '+rover.home.roverName),title:tooltip||'Kalshi · verificación de resultados',rightAction,orderNotice:reverse?'Orden invertido':'',espnEventId:eventId});
  const badge=el.querySelector('[data-role="result-notice"]');
  if(notice){badge.textContent=notice;badge.classList.add(noticeClass);badge.title=tooltip;}
  el.querySelectorAll('button').forEach(b=>{b.type='button';b.disabled=busy;});

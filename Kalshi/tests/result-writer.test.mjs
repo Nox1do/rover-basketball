@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {buildResultPlan} from '../src/result-writer.js';
+const r={valid:true,roverEventId:'100',away:{roverCode:'691'},home:{roverCode:'277'}};
+const score={state:'FINAL',h1:[35,30],h2:[39,38],ot:[0,0],ft:[74,68]};
+const row=()=>({event:{status:'MATCHED',rover:{away:'691',home:'277'}},scores:{espn:structuredClone(score),fox:structuredClone(score),kalshi:structuredClone(score)}});
+const vals=p=>Object.fromEntries(p.scoreFields.map(x=>[x.id,x.value]));
+test('final fills the original Rover field contract',()=>{const p=buildResultPlan(r,row());assert.equal(p.ok,true);assert.equal(p.statusValue,'3');assert.equal(vals(p)['100T1Q2Basq'],'35');assert.equal(vals(p)['100T1Q4Basq'],'39');assert.equal(vals(p)['100T2TOTBasq'],'68');assert.equal(vals(p)['100T1Q1Basq'],'0');assert.equal(vals(p)['100T2Q3Basq'],'0');});
+test('reversed Rover team order and multiple OT aggregate',()=>{const x=row();for(const s of Object.values(x.scores)){s.h2=[30,35];s.ot=[12,10];s.ft=[77,75];}const p=buildResultPlan({...r,away:r.home,home:r.away},x);assert.equal(p.ok,true);assert.equal(vals(p)['100T1Q2Basq'],'30');assert.equal(vals(p)['100T2OTBasq'],'12');assert.equal(vals(p)['100T2TOTBasq'],'77');});
+test('Kalshi missing halves allow ESPN/FOX agreement only with confirmed triple FT',()=>{const x=row();x.scores.kalshi.h1=null;x.scores.kalshi.h2=null;assert.equal(buildResultPlan(r,x).ok,true);x.scores.kalshi.ft=null;assert.equal(buildResultPlan(r,x).ok,false);});
+test('all available discrepancies, invalid totals and identity failures block',()=>{for(const f of ['h1','h2','ot','ft']){const x=row();x.scores.kalshi[f]=[999,999];assert.equal(buildResultPlan(r,x).reason,'MISMATCH');}const x=row();for(const s of Object.values(x.scores))s.ft=[75,68];assert.equal(buildResultPlan(r,x).reason,'INCOMPLETE_FINAL');assert.equal(buildResultPlan({...r,away:{roverCode:'1'}},row()).ok,false);});
+test('H1 catch-up clears future periods but final lag cannot downgrade to H1',()=>{const x=row();for(const s of Object.values(x.scores)){s.state='LIVE';s.h2=s.ot=s.ft=null;}const p=buildResultPlan(r,x);assert.equal(p.statusValue,'2');assert.equal(vals(p)['100T1TOTBasq'],'35');assert.equal(vals(p)['100T2Q4Basq'],'');assert.equal(vals(p)['100T1OTBasq'],'');x.scores.kalshi.state='FINAL';assert.equal(buildResultPlan(r,x).reason,'WAITING_FINAL');});
+test('unavailable sources and source integrity issues block',()=>{const x=row();delete x.scores.kalshi;assert.equal(buildResultPlan(r,x).ok,false);const y=row();y.scores.kalshi.issue='PBP_FINAL_MISMATCH';assert.equal(buildResultPlan(r,y).ok,false);});

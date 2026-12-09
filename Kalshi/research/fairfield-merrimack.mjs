@@ -1,75 +1,33 @@
-const api='https://api.elections.kalshi.com/trade-api/v2';
-const seriesByPeriod={
- H1:['1H','1HWINNER','1HSPREAD','1HTOTAL','1HTEAMTOTAL','HTEAMTOTAL'],
- H2:['2H','2HSPREAD','2HTOTAL','2HTEAMTOTAL'],
- Final:['GAME','SPREAD','TOTAL']
-};
-const unavailable=period=>({period,state:'unavailable'});
-const url=(path,params)=>api+path+'?'+new URLSearchParams(params);
-
-async function eventMarkets(event,read){
- const ticker=event.event_ticker;
- let markets=event.markets;
- if(!Array.isArray(markets)||!markets.length){
-  const data=await read(url('/markets',{event_ticker:ticker,limit:'1000'}));
-  if(data?.cursor)throw Error('Consulta de contratos incompleta');
-  markets=data?.markets;
+import {readFileSync} from 'node:fs';
+import {compactCrosswalk} from '../scripts/compact-map.mjs';
+import {createTeamResolver} from '../src/team-resolver.js';
+import {createBrowserService} from '../src/browser-service.js';
+const master=JSON.parse(readFileSync(new URL('../data/cbb-team-crosswalk.json',import.meta.url),'utf8'));
+const write=(subject,data)=>console.log(subject,JSON.stringify(data));
+async function get(url){
+ const response=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(12000)});
+ if(!response.ok)throw Error('HTTP '+response.status);
+ const data=await response.json();
+ const path=new URL(url).pathname;
+ const date=response.headers.get('date');
+ if(path.endsWith('/data')&&data.header){
+  const h=data.header;
+  write('WEBER_FOX',{date,id:h.id,eventStatus:h.eventStatus,statusLine:h.statusLine,teams:[h.leftTeam,h.rightTeam].map(t=>[t?.name,t?.score]),lines:data.linescore?.rows?.map(row=>row.columns?.map(c=>[c.index,c.text]))});
  }
- if(!Array.isArray(markets))throw Error('Respuesta de contratos inválida');
- const unique=new Map();
- for(const market of markets){
-  if(market?.event_ticker!==ticker||typeof market.status!=='string'||!market.status||
-   typeof market.ticker!=='string'||!market.ticker.startsWith(ticker+'-'))throw Error('Contrato de otro evento o sin estado');
-  if(unique.has(market.ticker)&&unique.get(market.ticker).status!==market.status)throw Error('Estados de contrato incompatibles');
-  unique.set(market.ticker,market);
+ if(path.endsWith('/batch')){
+  const x=data.live_datas?.[0];
+  const d=x?.details;
+  write('WEBER_WIDGET',{date,id:x?.milestone_id,state:d?.status,period:d?.period,clock:d?.period_remaining_time,pending:d?.result_pending,provider:d?.provider,score:[d?.away_points,d?.home_points]});
  }
- return [...unique.values()];
+ return data;
 }
-
-function summarize(period,markets){
- const total=markets.length;
- if(!total)return {period,state:'unlisted'};
- const finalized=markets.filter(m=>m.status==='finalized').length;
- const statuses=[...new Set(markets.map(m=>m.status))].sort();
- const state=finalized===total?'finalized':finalized?'partial':'pending';
- return {period,state,total,finalized,statuses};
+const service=createBrowserService(createTeamResolver(compactCrosswalk(master)),get);
+const day=await service.daily('2026-12-09',{fresh:true});
+const e=day.result.events.find(row=>row.espn?.id==='401925951');
+write('WEBER_EVENT',e??null);
+if(e?.status==='MATCHED'){
+ const r=await service.scores(e,{fresh:true});
+ write('WEBER_SCORES',{scores:r.scores,raw:r.sourceStatus,errors:r.errors,verification:r.verification});
 }
-
-export async function readMarketSettlement(ticker,read){
- const suffix=/^KXNCAAMBGAME-(\d{2}[A-Z]{3}\d{2}[A-Z0-9]+)$/.exec(ticker??'')?.[1];
- if(!suffix)return Object.keys(seriesByPeriod).map(unavailable);
- const expected=Object.entries(seriesByPeriod).map(([period,series])=>
-  [period,series.map(code=>'KXNCAAMB'+code+'-'+suffix)]
- );
- const requested=expected.flatMap(([,tickers])=>tickers);
- let events;
- try{
-  const payload=await read(url('/events',{tickers:requested.join(','),with_nested_markets:'true',limit:'50'}));
-  if(!Array.isArray(payload?.events)||payload.cursor)throw Error('Respuesta de eventos inválida');
-  const known=new Set(requested);
-  events=new Map(payload.events.map(e=>[e?.event_ticker,e]));
-  if(events.size!==payload.events.length||[...events.keys()].some(key=>!known.has(key)))throw Error('Identidad del evento no confirmada');
- }catch{
-  return Object.keys(seriesByPeriod).map(unavailable);
- }
- return Promise.all(expected.map(async ([period,tickers])=>{
-  try{
-   const found=tickers.flatMap(key=>events.has(key)?[events.get(key)]:[]);
-   const markets=(await Promise.all(found.map(event=>eventMarkets(event,read)))).flat();
-   return summarize(period,markets);
-  }catch{
-   return unavailable(period);
-  }
- }));
-}
-
-for(const suffix of ['26DEC06UALRARST','26DEC06WAKEMASS']){
- const rows=await readMarketSettlement('KXNCAAMBGAME-'+suffix,async url=>{
-  const resp=await fetch(url,{signal:AbortSignal.timeout(10000)});
-  if(!resp.ok)throw Error('HTTP '+resp.status);
-  const data=await resp.json();
-  console.log('SETTLEMENT_API',JSON.stringify({path:new URL(url).pathname,events:data.events?.map(e=>[e.event_ticker,e.markets?.length]),markets:data.markets?.length}));
-  return data;
- });
- console.log('SETTLEMENT_FIXTURE',JSON.stringify({suffix,rows}));
-}
+const data=await get('https://api.elections.kalshi.com/trade-api/v2/markets?event_ticker=KXNCAAMBGAME-26DEC09WSUWEB');
+write('WEBER_MARKETS',data.markets?.map(m=>({ticker:m.ticker,status:m.status,result:m.result}))??[]);

@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.0.19 — 2026-12-08
+
+Incorpora Stephen F. Austin (Rover 924, ESPN 2617, FOX 269) y North Texas (Rover 958, ESPN 249, FOX 301). El mapa pasa a 365 equipos; sin cambios a la lógica de marcadores.
+
 ## 0.0.18 — 2026-12-05
 
 Agrega Stonehill (Rover 164, ESPN 284, FOX 904) tras NO_MAP_HOME en SN 1244543. Holy Cross 889 ya estaba registrado. Mapa de 363 equipos, regresión de final con OT. Sin cambios en la lógica de validación, fuentes o reintentos.

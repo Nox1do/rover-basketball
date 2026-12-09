@@ -4330,6 +4330,22 @@
     "rover_source": "https://github.com/Nox1do/rover-basketball/blob/main/CBB/data/rover-espn-team-map.json",
     "fox_source": "https://www.foxsports.com/college-basketball/team-stats?season=2026&category=scoring&page=5"
   },
+  "924": {
+    "rover_name": "Stephen F. Austin",
+    "espn_id": "2617",
+    "espn_name": "Stephen F. Austin Lumberjacks",
+    "fox_id": "269",
+    "fox_name": "Stephen F. Austin Lumberjacks",
+    "fox_url": "https://www.foxsports.com/college-basketball/stephen-f-austin-lumberjacks-team",
+    "fox_match_method": "VERIFIED_TEAM_HEADER",
+    "fox_match_status": "MATCHED",
+    "rover_code": "924",
+    "espn_url": "https://www.espn.com/mens-college-basketball/team/_/id/2617",
+    "rover_source": "https://github.com/Nox1do/rover-central-mods/blob/06dfb779bb727246a18fbcde25f4d4995a413123/verificadores/versions/0.0.12/ncaab-teams.json",
+    "espn_source": "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/teams/2617",
+    "fox_source": "https://www.foxsports.com/college-basketball/stephen-f-austin-lumberjacks-team",
+    "verified_date": "2026-12-08"
+  },
   "925": {
     "rover_name": "Texas Corpus",
     "espn_id": "357",
@@ -4794,6 +4810,22 @@
     "espn_url": "https://www.espn.com/mens-college-basketball/team/_/id/2172",
     "rover_source": "https://github.com/Nox1do/rover-basketball/blob/main/CBB/data/rover-espn-team-map.json",
     "fox_source": "https://www.foxsports.com/college-basketball/team-stats?season=2026&category=scoring&page=1"
+  },
+  "958": {
+    "rover_name": "North Texas",
+    "espn_id": "249",
+    "espn_name": "North Texas Mean Green",
+    "fox_id": "301",
+    "fox_name": "North Texas Mean Green",
+    "fox_url": "https://www.foxsports.com/college-basketball/north-texas-mean-green-team",
+    "fox_match_method": "VERIFIED_TEAM_HEADER",
+    "fox_match_status": "MATCHED",
+    "rover_code": "958",
+    "espn_url": "https://www.espn.com/mens-college-basketball/team/_/id/249",
+    "rover_source": "https://github.com/Nox1do/rover-central-mods/blob/06dfb779bb727246a18fbcde25f4d4995a413123/verificadores/versions/0.0.12/ncaab-teams.json",
+    "espn_source": "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/teams/249",
+    "fox_source": "https://www.foxsports.com/college-basketball/north-texas-mean-green-team",
+    "verified_date": "2026-12-08"
   },
   "959": {
     "rover_name": "Louisiana",

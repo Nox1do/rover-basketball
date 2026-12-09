@@ -58,14 +58,15 @@ function halfGame(q,{period=1,clock='0:00',detail='Halftime'}={}) {
   return g;
 }
 
-test('363 CBB identities retain special LIU and distinct Miami teams',()=>{
-  const {q}=load(); assert.equal(Object.keys(q.TEAM_MAP).length,363);
+test('365 CBB identities retain special LIU and distinct Miami teams',()=>{
+  const {q}=load(); assert.equal(Object.keys(q.TEAM_MAP).length,365);
   assert.equal(q.getTeamMap('856').espn_id,'112358');
   assert.equal(q.getTeamMap('856').fox_id,'1468');
   assert.notEqual(q.getTeamMap('646').fox_id,q.getTeamMap('815').fox_id);
 });
 
 for(const [code,espnId,foxId,name] of [
+  ['924','2617','269','Stephen F. Austin'],['958','249','301','North Texas'],
   ['791','2565','411','SIU Edwars'],['786','2344','376','Longwood'],
   ['737','2463','67','CS North'],['922','2545','267','Southeastern Louisia'],
   ['772','233','416','South Dakota'],['877','25','222','California'],

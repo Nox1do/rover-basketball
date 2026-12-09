@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         CBB Espn-Fox
 // @namespace    https://roversport.net/
-// @version      0.0.18
+// @version      0.0.19
 // @description  NCAA masculino: ESPN + validación FOX; H1→Q2, H2→Q4, OT y Final. Firefox/Tampermonkey.
 // @author       noeg
 // @match        https://www.roversport.net/adm/es/*
@@ -22,7 +22,7 @@
 (() => {
     "use strict";
 
-    const VERSION = "0.0.18";
+    const VERSION = "0.0.19";
     const TAG = "[CBB Espn-Fox]";
 
     /*
@@ -41,7 +41,7 @@
 
     // ============================================================
     // MOD 01 - MAPA ROVER COD -> ESPN + FOX TEAM ID
-    // 363 códigos Rover con equivalencia ESPN y FOX CBB; identidad por código, no por nombre.
+    // 365 códigos Rover con equivalencia ESPN y FOX CBB; identidad por código, no por nombre.
     // ============================================================
 
     const TEAM_MAP = {
@@ -345,6 +345,7 @@
         "921": {"rover_name":"Northwestern State","espn_id":"2466","espn_name":"Northwestern State Demons","fox_id":"265","fox_name":"Northwestern State Demons"},
         "922": {"rover_name":"Southeastern Louisia","espn_id":"2545","espn_name":"SE Louisiana Lions","fox_id":"267","fox_name":"Southeastern Louisiana Lions"},
         "923": {"rover_name":"Sam Houston State","espn_id":"2534","espn_name":"Sam Houston Bearkats","fox_id":"266","fox_name":"Sam Houston Bearkats"},
+        "924": {"rover_name":"Stephen F. Austin","espn_id":"2617","espn_name":"Stephen F. Austin Lumberjacks","fox_id":"269","fox_name":"Stephen F. Austin Lumberjacks"},
         "925": {"rover_name":"Texas Corpus","espn_id":"357","espn_name":"Texas A&M-Corpus Christi Islanders","fox_id":"137","fox_name":"Texas A&M-Corpus Christi Islanders"},
         "926": {"rover_name":"Texas State","espn_id":"326","espn_name":"Texas State Bobcats","fox_id":"268","fox_name":"Texas State Bobcats"},
         "927": {"rover_name":"UT Arlington","espn_id":"250","espn_name":"UT Arlington Mavericks","fox_id":"270","fox_name":"UT Arlington Mavericks"},
@@ -377,6 +378,7 @@
         "955": {"rover_name":"Little Rock","espn_id":"2031","espn_name":"Little Rock Trojans","fox_id":"292","fox_name":"Little Rock Trojans"},
         "956": {"rover_name":"Arkansas State","espn_id":"2032","espn_name":"Arkansas State Red Wolves","fox_id":"291","fox_name":"Arkansas State Red Wolves"},
         "957": {"rover_name":"Denver","espn_id":"2172","espn_name":"Denver Pioneers","fox_id":"297","fox_name":"Denver Pioneers"},
+        "958": {"rover_name":"North Texas","espn_id":"249","espn_name":"North Texas Mean Green","fox_id":"301","fox_name":"North Texas Mean Green"},
         "959": {"rover_name":"Louisiana","espn_id":"309","espn_name":"Louisiana Ragin' Cajuns","fox_id":"298","fox_name":"Louisiana Ragin' Cajuns"},
         "960": {"rover_name":"UL Monroe","espn_id":"2433","espn_name":"UL Monroe Warhawks","fox_id":"262","fox_name":"Louisiana-Monroe Warhawks"},
         "961": {"rover_name":"Gonzaga","espn_id":"2250","espn_name":"Gonzaga Bulldogs","fox_id":"303","fox_name":"Gonzaga Bulldogs"},

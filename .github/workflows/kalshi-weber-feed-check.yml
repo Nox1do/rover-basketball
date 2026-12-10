@@ -1,8 +1,9 @@
-name: Washington State Weber State feed check
+name: Queens Baylor feed check
 on:
   push:
     branches: [research/kalshi-fairfield-merrimack]
     paths:
+      - 'Kalshi/research/fairfield-merrimack.mjs'
       - '.github/workflows/kalshi-weber-feed-check.yml'
 permissions:
   contents: read

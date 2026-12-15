@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         7M WebSocket Lab
 // @namespace    rover.tools.7m.websocket
-// @version      0.0.3
+// @version      0.0.4
 // @description  Diagnóstico experimental de WebSocket binario 7M
 // @match        https://basket.7msport.com/*
 // @grant        GM_xmlhttpRequest
@@ -9,6 +9,8 @@
 // @connect      api-intl.7mdt.com
 // @connect      px-js-basket.7mdt.com
 // @connect      js-basket.7m.com.cn
+// @connect      site.api.espn.com
+// @connect      theanalyst.com
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==
@@ -125,21 +127,86 @@ function monitoring(C){
  }
  return {hosts,webFull,webLive,mobile,sequence,key,marks,record,compare};
 }
+function external(){
+ const targets=[
+ {id:"1371124",rover:"1256960",away:"North Alabama",home:"Morehead State",aliases:[["north alabama","north alabama lions"],["morehead state","morehead state eagles"]]},
+ {id:"1371125",rover:"1256961",away:"Siena",home:"Monmouth",aliases:[["siena","siena saints"],["monmouth","monmouth hawks"]]}
+ ];
+ const norm=x=>String(x??"").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g," ").trim();
+ const n=x=>x!=null&&String(x).trim()!==""&&Number.isSafeInteger(Number(x))&&Number(x)>=0?Number(x):null;
+ const pair=(a,b)=>n(a)===null||n(b)===null?null:[n(a),n(b)];
+ const match=(names,aliases)=>names.some(x=>aliases.includes(norm(x)));
+ const names=t=>[t?.displayName,t?.shortDisplayName,t?.location,t?.name,t?.officialName,t?.shortName,t?.teamName];
+ function espn(j){
+  if(!Array.isArray(j?.events))throw Error("ESPN: events ausente");
+  const out=[];
+  for(const t of targets){
+   const candidates=j.events.flatMap(e=>(e.competitions??[]).map(c=>({e,c,h:c.competitors?.find(x=>x.homeAway==="home"),a:c.competitors?.find(x=>x.homeAway==="away")}))).filter(x=>match(names(x.a?.team),t.aliases[0])&&match(names(x.h?.team),t.aliases[1]));
+   if(candidates.length!==1){out.push({id:t.id,error:"ESPN: "+candidates.length+" coincidencias"});continue;}
+   const {e,c,h,a}=candidates[0],st=c.status??e.status,ty=st?.type,period=n(st?.period);
+   if(!ty){out.push({id:t.id,error:"Estado ESPN ausente"});continue;}
+   const final=ty.completed===true&&ty.state==="post"&&/FINAL/i.test(String(ty.name)),h1Done=final||ty.name==="STATUS_HALFTIME"||(ty.state==="in"&&period>=2),h2Done=final||(ty.state==="in"&&period>=3);
+   const read=i=>pair(a.linescores?.[i]?.value,h.linescores?.[i]?.value);
+   const ft=pair(a.score,h.score);
+   out.push({id:t.id,providerId:String(e.id),away:a.team?.displayName,home:h.team?.displayName,state:ty.name,playing:ty.state==="in"||final,ft,h1:read(0),h2:read(1),h1Done,h2Done,final});
+  }return out;
+ }
+ function opta(j){
+  const all=[],seen=new Set();
+  function visit(x,depth=0){if(!x||typeof x!=="object"||depth>14||seen.has(x))return;seen.add(x);if(x.matchInfo?.id&&Array.isArray(x.matchInfo.contestant))all.push(x);for(const y of Object.values(x))visit(y,depth+1);}
+  visit(j);
+  return targets.map(t=>{
+   const matches=all.map(m=>({m,a:m.matchInfo.contestant.find(x=>String(x.position).toLowerCase()==="away"),h:m.matchInfo.contestant.find(x=>String(x.position).toLowerCase()==="home")})).filter(x=>match(names(x.a),t.aliases[0])&&match(names(x.h),t.aliases[1]));
+   const uniq=new Map(matches.map(x=>[String(x.m.matchInfo.id),x]));
+   if(uniq.size!==1)return {id:t.id,error:"Opta: "+uniq.size+" coincidencias; objetos match="+all.length};
+   const {m,a,h}=[...uniq.values()][0],d=m.liveData?.matchDetails;
+   if(!d)return {id:t.id,error:"Opta: matchDetails ausente"};
+   const st=String(d.matchStatus??""),p=n(d.periodId),sc=d.scores??{},read=x=>pair(x?.away,x?.home);
+   const final=/^(played|final|finished|fulltime|full time)$/i.test(st),half=/^(half time|halftime|half-time)$/i.test(st),playing=/^(playing|live|in progress)$/i.test(st);
+   return {id:t.id,providerId:String(m.matchInfo.id),away:a.name??a.officialName,home:h.name??h.officialName,state:st,playing:playing||half||final,ft:read(sc.total),h1:read(sc.h1),h2:read(sc.h2),h1Done:final||half||(playing&&p>=2),h2Done:final||(playing&&p>=3),final,lastUpdated:d.lastUpdated??m.matchInfo.lastUpdated??null};
+  });
+ }
+ function marks(x){
+  if(!x||!x.playing)return [];
+  return [["TOTAL",true,x.ft],["H1",x.h1Done,x.h1],["H2",x.h2Done,x.h2],["FT",x.final,x.ft]].filter(a=>a[1]&&a[2]).map(a=>[a[0],a[2].join("-")]);
+ }
+ function record(track,x,at,events,source){
+  const old=track.get(x.id);
+  for(const [field,value] of marks(x)){
+   const before=marks(old).find(y=>y[0]===field)?.[1];if(before===value)continue;
+   events.push({source,id:x.id,field,value,at,version:x.providerId,censored:!old||!old.playing,correction:field!=="TOTAL"&&before!==undefined});
+  }
+  track.set(x.id,x);
+ }
+ function compare(events){
+  const groups=new Map();
+  for(const e of events){if(!["WS","ESPN","Opta"].includes(e.source))continue;const k=[e.id,e.field,e.value].join("|");if(!groups.has(k))groups.set(k,[]);groups.get(k).push(e);}
+  const rows=[];
+  for(const items of groups.values()){
+   const unique=["WS","ESPN","Opta"].map(source=>items.filter(e=>e.source===source));
+   const usable=unique.filter(a=>a.length===1&&!a[0].censored).map(a=>a[0]).sort((a,b)=>a.at-b.at);
+   if(usable.length<2)continue;
+   rows.push({id:items[0].id,field:items[0].field,value:items[0].value,observed:usable.map(e=>({source:e.source,at:e.at,deltaMs:e.at-usable[0].at})),allThree:usable.length===3,excluded:["WS","ESPN","Opta"].filter(x=>!usable.some(e=>e.source===x))});
+  }return rows;
+ }
+ return {targets,espn,opta,marks,record,compare};
+}
 function launch2(C,M){
+ const E=external();
  if(document.getElementById("rover-7m-ws-lab"))return;
  const host=document.createElement("div");host.id="rover-7m-ws-lab";document.body.append(host);const root=host.attachShadow({mode:"open"});
- root.innerHTML=`<style>:host{position:fixed;left:14px;top:18px;z-index:2147483647;font:13px system-ui;color:#e6edf5;color-scheme:dark}*{box-sizing:border-box}button,input,select{font:inherit;color:inherit;background:#233046;border:1px solid #43516a;border-radius:6px;padding:7px}button{cursor:pointer}button:disabled{opacity:.4}section{width:min(780px,calc(100vw - 28px));max-height:85vh;overflow:auto;background:#111a28;border:1px solid #43516a;border-radius:10px;padding:13px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:10px 0}label{display:grid;gap:4px;color:#bac7d9;font-size:11px}input{width:95px}input[type=date]{width:145px}small{color:#a7b5c8}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;font-size:11px}.hidden{display:none}.scroll{max-height:300px;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:5px;border-bottom:1px solid #344256}th{position:sticky;top:0;background:#172333}</style><button id="open">7M · WebSocket Lab</button><section id="panel" class="hidden"><div class="row" style="justify-content:space-between"><strong>7M WebSocket Lab · v0.0.3</strong><button id="min">−</button></div><small>WS principal · PX/CN respaldo · ULEB (4 cuartos) o NCAA (2 tiempos) por ID del feed web. Diagnóstico, sin escribir resultados.</small><div class="row"><label>Competición<select id="scope"><option value="ULEB">ULEB · EuroCup</option><option value="NCAA">NCAA</option></select></label><label>Fecha UTC+8<input type="date" id="date"></label><label>Duración (min)<input id="duration" type="number" min="1" max="60" value="15"></label><label>Polling (s)<input id="interval" type="number" min="2" max="15" value="3"></label></div><div class="row"><button id="start">Iniciar</button><button id="stop" disabled>Detener</button><button id="copy" disabled>Copiar JSON</button></div><div id="status">Listo</div><div id="metrics" class="row"></div><div class="scroll"><table><thead><tr><th>Partido V @ L</th><th>WS</th><th>PX</th><th>CN</th><th>Fuente operativa</th></tr></thead><tbody id="games"></tbody></table></div><pre id="log"></pre><small>Comparación por mismo ID, periodo y marcador; Carteleras iniciales y paquetes recuperados se excluyen de las comparaciones; los cuartos LIVE son parciales observados, no certificados. Polling limita la precisión; no es RTT ni tiempo desde cancha. Fecha UTC+8: debe incluir los encuentros a seguir.</small></section>`;
+ root.innerHTML=`<style>:host{position:fixed;left:14px;top:18px;z-index:2147483647;font:13px system-ui;color:#e6edf5;color-scheme:dark}*{box-sizing:border-box}button,input,select{font:inherit;color:inherit;background:#233046;border:1px solid #43516a;border-radius:6px;padding:7px}button{cursor:pointer}button:disabled{opacity:.4}section{width:min(780px,calc(100vw - 28px));max-height:85vh;overflow:auto;background:#111a28;border:1px solid #43516a;border-radius:10px;padding:13px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:10px 0}label{display:grid;gap:4px;color:#bac7d9;font-size:11px}input{width:95px}input[type=date]{width:145px}small{color:#a7b5c8}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;font-size:11px}.hidden{display:none}.scroll{max-height:300px;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:5px;border-bottom:1px solid #344256}th{position:sticky;top:0;background:#172333}</style><button id="open">7M · WebSocket Lab</button><section id="panel" class="hidden"><div class="row" style="justify-content:space-between"><strong>7M WebSocket Lab · v0.0.4</strong><button id="min">−</button></div><small>WS principal · PX/CN respaldo · ULEB (4 cuartos) o NCAA (2 tiempos) por ID del feed web. Diagnóstico, sin escribir resultados.</small><div class="row"><label>Competición<select id="scope"><option value="NCAA_TEST">NCAA · North Alabama y Siena</option><option value="ULEB">ULEB · EuroCup</option><option value="NCAA">NCAA</option></select></label><label>Fecha UTC+8<input type="date" id="date"></label><label>Duración (min)<input id="duration" type="number" min="1" max="60" value="15"></label><label>Polling (s)<input id="interval" type="number" min="2" max="15" value="3"></label></div><div class="row"><button id="start">Iniciar</button><button id="stop" disabled>Detener</button><button id="copy" disabled>Copiar JSON</button></div><div id="status">Listo</div><div id="metrics" class="row"></div><div class="scroll"><table><thead><tr><th>Partido V @ L</th><th>WS</th><th>PX</th><th>CN</th><th>ESPN</th><th>Opta</th><th>Fuente operativa</th></tr></thead><tbody id="games"></tbody></table></div><pre id="log"></pre><small>Comparación por mismo ID, periodo y marcador; Carteleras iniciales y paquetes recuperados se excluyen de las comparaciones; los cuartos LIVE son parciales observados, no certificados. Polling limita la precisión; no es RTT ni tiempo desde cancha. Fecha UTC+8: debe incluir los encuentros a seguir.</small></section>`;
  const $=id=>root.getElementById(id);$("date").value=new Date(Date.now()+28800000).toISOString().slice(0,10);
  let run=null,report=null;
  $("open").onclick=()=>{$("panel").classList.remove("hidden");$("open").classList.add("hidden");};$("min").onclick=()=>{$("panel").classList.add("hidden");$("open").classList.remove("hidden");};
  function render(){
   if(!report)return;
   const t=run??report._last;const m=report.metrics,comp=M.compare(report.events);
-  $("metrics").textContent=`${t.scope}: ${t.catalog.size} · WS updates: ${m.updates} · Cuotas: ${m.odds} · Gaps: ${m.gaps} · Recuperados HTTP: ${m.recovered} · Reconexiones: ${m.reconnects} · Comparaciones: ${comp.length} · Handshake: ${m.handshakeMs??"—"} ms`;
+  $("metrics").textContent=`${t.scope}: ${t.catalog.size} · WS updates: ${m.updates} · Cuotas: ${m.odds} · Gaps: ${m.gaps} · Recuperados HTTP: ${m.recovered} · Reconexiones: ${m.reconnects} · Comparaciones: ${comp.length} · Handshake: ${m.handshakeMs??"—"} ms · Comparaciones externas: ${E.compare(report.events).length}`;
   $("games").replaceChildren();
-  const rows=[...t.catalog.values()].filter(g=>["WS","PX","CN"].some(k=>{const s=t.tracks[k].get(g.id);return s&&s.state>0&&(s.state<9||report.events.some(e=>e.id===g.id&&e.field==="FT"&&!e.censored));}));
+  const rows=[...t.catalog.values()].filter(g=>t.scope==="NCAA_TEST"||["WS","PX","CN"].some(k=>{const s=t.tracks[k].get(g.id);return s&&s.state>0&&(s.state<9||report.events.some(e=>e.id===g.id&&e.field==="FT"&&!e.censored));}));
   for(const g of rows){const tr=document.createElement("tr"),ws=t.tracks.WS.get(g.id),px=t.tracks.PX.get(g.id),cn=t.tracks.CN.get(g.id);const healthy=k=>{if(!t.synced[k]||Date.now()-(t.lastGood[k]??0)>=(k==="WS"?20000:Math.max(15000,t.interval*4000)))return false;if(k==="WS")return true;const peer=k==="PX"?"CN":"PX";return !t.synced[peer]||Date.now()-(t.lastGood[peer]??0)>=Math.max(15000,t.interval*4000)||BigInt(t.seq[peer])-BigInt(t.seq[k])<=2n;};const chosen=healthy("WS")&&ws?"WS":healthy("PX")&&px&&healthy("CN")&&cn?(BigInt(t.seq.PX)>=BigInt(t.seq.CN)?"PX":"CN"):healthy("PX")&&px?"PX":healthy("CN")&&cn?"CN":"Sin datos fiables";
-   for(const v of [`${g.away} @ ${g.home}`,ws?.ft.join("-")??"—",px?.ft.join("-")??"—",cn?.ft.join("-")??"—",chosen]){const td=document.createElement("td");td.textContent=v;tr.append(td);} $("games").append(tr);}
+   for(const v of [`${g.away} @ ${g.home}`,ws?.ft.join("-")??"—",px?.ft.join("-")??"—",cn?.ft.join("-")??"—",t.ext.ESPN.get(g.id)?.ft?.join("-")??"—",t.ext.Opta.get(g.id)?.ft?.join("-")??"—",chosen]){const td=document.createElement("td");td.textContent=v;tr.append(td);} $("games").append(tr);}
   $("log").textContent=report.log.slice(-40).reverse().map(x=>`${new Date(x.at).toLocaleTimeString()} ${x.source}: ${x.message}`).join("\n");$("copy").disabled=false;
  }
  function log(t,source,message){if(run===t){report.log.push({at:Date.now(),source,message});render();}}
@@ -157,7 +224,7 @@ function launch2(C,M){
  function later(t,fn,ms){if(!active(t))return;const id=setTimeout(()=>{t.timers.delete(id);if(active(t))fn();},ms);t.timers.add(id);}
  async function snapshot(t,k){
   const r=await request(t,`https://${M.hosts[k]}/livedts/S2_fen1.js?${Math.floor(Date.now()/1000)}`,false);if(!active(t))return false;saveRequest(t,k,"snapshot",r);
-  try{if(r.status!==200||r.error)throw Error(r.error||"HTTP "+r.status);const p=M.webFull(r.body,t.scope);
+  try{if(r.status!==200||r.error)throw Error(r.error||"HTTP "+r.status);const p=M.webFull(r.body,t.scope);if(t.scope==="NCAA_TEST"){for(const id of [...p.games.keys()])if(!E.targets.some(x=>x.id===id))p.games.delete(id);}
    if(t.seq[k]!=null&&M.sequence(t.seq[k],p.seq)==="regression")throw Error("Snapshot regresivo");
    for(const g of p.games.values())t.catalog.set(g.id,g);
    t.tracks[k].clear();for(const g of p.games.values())apply(t,k,g.id,g.score,r.at,p.seq,true);
@@ -228,18 +295,36 @@ function launch2(C,M){
    ws.onclose=e=>{if(active(t)&&t.ws===ws){t.reconnecting=false;retry(t,"Cierre "+e.code);}};
   }catch(e){if(active(t)){t.reconnecting=false;retry(t,e.message);}}
  }
+ async function externalTick(t,source){
+  if(!active(t))return;
+  const url=source==="ESPN"?"https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?groups=50&limit=1000&dates=20261215":"https://theanalyst.com/wp-json/sdapi/v1/basketballdata/match?scope=comp&id=3ihr18jrfe0d1ts00fuqfp3tz&from=2026-12-15&to=2026-12-16";
+  try{
+   const r=await request(t,url,false);if(!active(t))return;saveRequest(t,source,"external",r);
+   if(r.status!==200||r.error)throw Error(r.error||"HTTP "+r.status);
+   const rows=E[source==="ESPN"?"espn":"opta"](JSON.parse(r.body));
+   for(const x of rows){
+    if(x.error){t.ext[source].delete(x.id);report.externalObservations.push({source,at:r.at,...x});continue;}
+    if(!x.ft&&x.playing){t.ext[source].delete(x.id);report.externalObservations.push({source,at:r.at,...x,error:"Total ausente"});continue;}
+    const prev=t.ext[source].get(x.id);
+    if(prev&&prev.providerId!==x.providerId){t.ext[source].delete(x.id);report.externalObservations.push({source,at:r.at,...x,error:"ID cambiado"});continue;}
+    E.record(t.ext[source],x,r.at,report.events,source);report.externalObservations.push({source,at:r.at,...x});
+   }
+   log(t,source,rows.map(x=>x.id+": "+(x.error??x.ft?.join("-")??x.state)).join(" · "));
+  }catch(e){t.ext[source].clear();report.externalObservations.push({source,at:Date.now(),error:e.message});log(t,source,e.message);}
+  finally{later(t,()=>externalTick(t,source),Math.max(3,t.interval)*1000);}
+ }
  function watchdog(t){if(!active(t))return;if(t.ws?.readyState===WebSocket.OPEN&&!t.reconnecting&&Date.now()-(t.lastGood.WS??0)>30000)retry(t,"30 s sin frame de datos");render();later(t,()=>watchdog(t),5000);}
  $("start").onclick=async()=>{
   if(run)return;const date=$("date").value,duration=Math.max(1,Math.min(60,Math.trunc(Number($("duration").value)||15))),interval=Math.max(2,Math.min(15,Number($("interval").value)||3));
   try{C.restUrl(date);}catch(e){$("status").textContent=e.message;return;}
-  const scope=$("scope").value;const t={date,scope,interval,timers:new Set(),aborts:new Set(),catalog:new Map(),tracks:{WS:new Map(),PX:new Map(),CN:new Map()},seq:{WS:null,PX:null,CN:null},synced:{WS:false,PX:false,CN:false},lastGood:{},failures:0,reconnecting:false};run=t;
-  report={version:"0.0.3",settings:{date,scope,duration,interval},startedAt:new Date().toISOString(),metrics:{updates:0,odds:0,gaps:0,webGaps:0,recovered:0,reconnects:0,handshakeMs:null},requests:[],frames:[],events:[],log:[]};
+  const scope=$("scope").value;if(scope==="NCAA_TEST"&&date!=="2026-12-16"){$("status").textContent="Para estos dos partidos usa 2026-12-16 (UTC+8)";return;}const t={date,scope,interval,ext:{ESPN:new Map(),Opta:new Map()},timers:new Set(),aborts:new Set(),catalog:new Map(),tracks:{WS:new Map(),PX:new Map(),CN:new Map()},seq:{WS:null,PX:null,CN:null},synced:{WS:false,PX:false,CN:false},lastGood:{},failures:0,reconnecting:false};run=t;
+  report={version:"0.0.4",settings:{date,scope,duration,interval,externalDate:scope==="NCAA_TEST"?"2026-12-15":null},externalObservations:[],startedAt:new Date().toISOString(),metrics:{updates:0,odds:0,gaps:0,webGaps:0,recovered:0,reconnects:0,handshakeMs:null},requests:[],frames:[],events:[],log:[]};
   $("start").disabled=true;$("stop").disabled=false;for(const x of root.querySelectorAll("input,select"))x.disabled=true;$("status").textContent="Monitoreo activo · WS principal";render();
   later(t,()=>stop(t,"Prueba completada"),duration*60000);
   await Promise.all([snapshot(t,"PX"),snapshot(t,"CN")]);if(!active(t))return;
-  connect(t);for(const k of ["PX","CN"])later(t,()=>webTick(t,k),interval*1000);watchdog(t);
+  connect(t);if(scope==="NCAA_TEST")for(const source of ["ESPN","Opta"])externalTick(t,source);for(const k of ["PX","CN"])later(t,()=>webTick(t,k),interval*1000);watchdog(t);
  };
  $("stop").onclick=()=>{if(run)stop(run,"Detenido manualmente");};
- $("copy").onclick=()=>{if(report){const {_last,...r}=report,t=run??_last;GM_setClipboard(JSON.stringify({...r,catalog:[...t.catalog.values()].map(({score,...g})=>g),lastScores:Object.fromEntries(Object.entries(t.tracks).map(([k,v])=>[k,Object.fromEntries(v)])),sequences:t.seq,synced:t.synced,comparisons:M.compare(r.events)},null,2),"text");$("status").textContent+=" · JSON copiado";}};
+ $("copy").onclick=()=>{if(report){const {_last,...r}=report,t=run??_last;GM_setClipboard(JSON.stringify({...r,catalog:[...t.catalog.values()].map(({score,...g})=>g),lastScores:Object.fromEntries(Object.entries(t.tracks).map(([k,v])=>[k,Object.fromEntries(v)])),sequences:t.seq,synced:t.synced,comparisons:M.compare(r.events),externalComparisons:E.compare(r.events),externalLastScores:Object.fromEntries(Object.entries(t.ext).map(([k,v])=>[k,Object.fromEntries(v)]))},null,2),"text");$("status").textContent+=" · JSON copiado";}};
 }
 const C=core(wire);launch2(C,monitoring(C));})();

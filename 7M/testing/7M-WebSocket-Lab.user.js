@@ -100,7 +100,7 @@ function monitoring(C){
  }
  function sequence(old,next){if(old==null)return "baseline";const d=BigInt(next)-BigInt(old);return d===0n?"duplicate":d<0n?"regression":d===1n?"next":"gap";}
  function key(score){return JSON.stringify([score.state,score.h1,score.h2,score.ot,score.ft]);}
- function marks(s){if(!s)return [];const result=[["TOTAL",s.ft.join("-")]];if([3,4,8,9,10,11].includes(s.state))result.push(["H1",s.h1.join("-")]);if([8,9,10,11].includes(s.state))result.push(["H2",s.h2.join("-")]);if([9,11].includes(s.state))result.push(["FT",s.ft.join("-")]);return result;}
+ function marks(s){if(!s)return [];const result=[["TOTAL",s.ft.join("-")]];if([4,8,9,10,11].includes(s.state))result.push(["H1",s.h1.join("-")]);if([8,9,10,11].includes(s.state))result.push(["H2",s.h2.join("-")]);if([9,11].includes(s.state))result.push(["FT",s.ft.join("-")]);return result;}
  function record(track,id,s,at,version,baseline,events,source){
   if(!s)return;const prev=track.get(id);
   for(const [field,value] of marks(s)){
@@ -131,10 +131,10 @@ function launch2(C,M){
  function render(){
   if(!report)return;
   const t=run??report._last;const m=report.metrics,comp=M.compare(report.events);
-  $("metrics").textContent=`NCAA: ${t.catalog.size} · WS updates: ${m.updates} · Cuotas: ${m.odds} · Gaps: ${m.gaps} · Reconexiones: ${m.reconnects} · Comparaciones: ${comp.length} · Handshake: ${m.handshakeMs??"—"} ms`;
+  $("metrics").textContent=`NCAA: ${t.catalog.size} · WS updates: ${m.updates} · Cuotas: ${m.odds} · Gaps: ${m.gaps} · Recuperados HTTP: ${m.recovered} · Reconexiones: ${m.reconnects} · Comparaciones: ${comp.length} · Handshake: ${m.handshakeMs??"—"} ms`;
   $("games").replaceChildren();
-  const rows=[...t.catalog.values()].filter(g=>["WS","PX","CN"].some(k=>{const s=t.tracks[k].get(g.id);return s&&s.state>0&&s.state<9;}));
-  for(const g of rows){const tr=document.createElement("tr"),ws=t.tracks.WS.get(g.id),px=t.tracks.PX.get(g.id),cn=t.tracks.CN.get(g.id);const healthy=k=>t.synced[k]&&Date.now()-(t.lastGood[k]??0)<(k==="WS"?20000:Math.max(15000,t.interval*4000));const chosen=healthy("WS")&&ws?"WS":healthy("PX")&&px&&healthy("CN")&&cn?(BigInt(t.seq.PX)>=BigInt(t.seq.CN)?"PX":"CN"):healthy("PX")&&px?"PX":healthy("CN")&&cn?"CN":"Sin datos fiables";
+  const rows=[...t.catalog.values()].filter(g=>["WS","PX","CN"].some(k=>{const s=t.tracks[k].get(g.id);return s&&s.state>0&&(s.state<9||report.events.some(e=>e.id===g.id&&e.field==="FT"&&!e.censored));}));
+  for(const g of rows){const tr=document.createElement("tr"),ws=t.tracks.WS.get(g.id),px=t.tracks.PX.get(g.id),cn=t.tracks.CN.get(g.id);const healthy=k=>{if(!t.synced[k]||Date.now()-(t.lastGood[k]??0)>=(k==="WS"?20000:Math.max(15000,t.interval*4000)))return false;if(k==="WS")return true;const peer=k==="PX"?"CN":"PX";return !t.synced[peer]||Date.now()-(t.lastGood[peer]??0)>=Math.max(15000,t.interval*4000)||BigInt(t.seq[peer])-BigInt(t.seq[k])<=2n;};const chosen=healthy("WS")&&ws?"WS":healthy("PX")&&px&&healthy("CN")&&cn?(BigInt(t.seq.PX)>=BigInt(t.seq.CN)?"PX":"CN"):healthy("PX")&&px?"PX":healthy("CN")&&cn?"CN":"Sin datos fiables";
    for(const v of [`${g.away} @ ${g.home}`,ws?.ft.join("-")??"—",px?.ft.join("-")??"—",cn?.ft.join("-")??"—",chosen]){const td=document.createElement("td");td.textContent=v;tr.append(td);} $("games").append(tr);}
   $("log").textContent=report.log.slice(-40).reverse().map(x=>`${new Date(x.at).toLocaleTimeString()} ${x.source}: ${x.message}`).join("\n");$("copy").disabled=false;
  }
@@ -147,7 +147,7 @@ function launch2(C,M){
  });}
  const active=t=>run===t;
  function saveRequest(t,source,kind,r){if(!active(t))return;report.requests.push({source,kind,at:r.at,ms:r.ms,status:r.status,error:r.error});}
- function apply(t,source,id,score,at,version,baseline=false){if(t.catalog.has(id))M.record(t.tracks[source],id,score,at,version,baseline,report.events,source);}
+ function apply(t,source,id,score,at,version,baseline=false){if(!t.catalog.has(id))return;if(!score){t.tracks[source].delete(id);return;}M.record(t.tracks[source],id,score,at,version,baseline,report.events,source);}
  function closeSocket(t){const ws=t.ws;t.ws=null;clearTimeout(t.connectTimer);if(ws)try{ws.onclose=null;ws.onmessage=null;ws.onerror=null;if(ws.readyState===WebSocket.OPEN){ws.send(C.subscribe("0",200));ws.close(1000,"Fin");}else if(ws.readyState===WebSocket.CONNECTING)ws.close();}catch{}}
  function stop(t,why){if(!active(t))return;run=null;closeSocket(t);for(const id of t.timers)clearTimeout(id);for(const a of [...t.aborts])a();report.endedAt=new Date().toISOString();report.endReason=why;report._last=t;$("status").textContent=why;$("start").disabled=false;$("stop").disabled=true;for(const x of root.querySelectorAll("input"))x.disabled=false;render();}
  function later(t,fn,ms){if(!active(t))return;const id=setTimeout(()=>{t.timers.delete(id);if(active(t))fn();},ms);t.timers.add(id);}
@@ -168,8 +168,20 @@ function launch2(C,M){
    if(r.status!==200||r.error)throw Error(r.error||"HTTP "+r.status);
    const p=M.webLive(r.body),rel=M.sequence(t.seq[k],p.seq);
    if(rel==="regression")throw Error("FN regresivo");if(rel==="duplicate"){t.lastGood[k]=r.at;return;}
-   if(rel==="gap"){report.metrics.webGaps++;log(t,k,`Salto ${t.seq[k]} → ${p.seq}; resincronización`);t.synced[k]=false;await snapshot(t,k);return;}
-   for(const [id,s] of p.games)apply(t,k,id,s,r.at,p.seq);
+   if(rel==="gap"){
+    report.metrics.webGaps++;let count=0;const target=BigInt(p.seq);t.synced[k]=false;
+    while(active(t)&&BigInt(t.seq[k])+1n<target&&count<8){
+     const cursor=t.seq[k],expected=(BigInt(cursor)+1n).toString();count++;
+     const rr=await request(t,`https://${M.hosts[k]}/livedts/${cursor}.js?date=${Math.floor(Date.now()/1000)}`,false);if(!active(t))return;saveRequest(t,k,"recovery",rr);
+     if(rr.status!==200||rr.error)break;
+     let q;try{q=M.webLive(rr.body);}catch{break;}if(q.seq!==expected)break;
+     for(const [id,s] of q.games)apply(t,k,id,s,rr.at,q.seq,true);t.seq[k]=q.seq;report.metrics.recovered++;
+    }
+    if(!active(t))return;
+    if(BigInt(t.seq[k])+1n!==target){log(t,k,"Recuperación incompleta; nueva cartelera");await snapshot(t,k);return;}
+    t.synced[k]=true;log(t,k,`Recuperados ${count} paquetes antes de ${p.seq}`);
+   }
+   for(const [id,s] of p.games)apply(t,k,id,s,r.at,p.seq,rel==="gap");
    t.seq[k]=p.seq;t.lastGood[k]=r.at;render();
   }catch(e){t.synced[k]=false;log(t,k,e.message);}
   finally{later(t,()=>webTick(t,k),t.interval*1000);}
@@ -217,7 +229,7 @@ function launch2(C,M){
   if(run)return;const date=$("date").value,duration=Math.max(1,Math.min(60,Math.trunc(Number($("duration").value)||15))),interval=Math.max(2,Math.min(15,Number($("interval").value)||3));
   try{C.restUrl(date);}catch(e){$("status").textContent=e.message;return;}
   const t={date,interval,timers:new Set(),aborts:new Set(),catalog:new Map(),tracks:{WS:new Map(),PX:new Map(),CN:new Map()},seq:{WS:null,PX:null,CN:null},synced:{WS:false,PX:false,CN:false},lastGood:{},failures:0,reconnecting:false};run=t;
-  report={version:"0.0.2",settings:{date,duration,interval},startedAt:new Date().toISOString(),metrics:{updates:0,odds:0,gaps:0,webGaps:0,reconnects:0,handshakeMs:null},requests:[],frames:[],events:[],log:[]};
+  report={version:"0.0.2",settings:{date,duration,interval},startedAt:new Date().toISOString(),metrics:{updates:0,odds:0,gaps:0,webGaps:0,recovered:0,reconnects:0,handshakeMs:null},requests:[],frames:[],events:[],log:[]};
   $("start").disabled=true;$("stop").disabled=false;for(const x of root.querySelectorAll("input"))x.disabled=true;$("status").textContent="Monitoreo activo · WS principal";render();
   later(t,()=>stop(t,"Prueba completada"),duration*60000);
   await Promise.all([snapshot(t,"PX"),snapshot(t,"CN")]);if(!active(t))return;

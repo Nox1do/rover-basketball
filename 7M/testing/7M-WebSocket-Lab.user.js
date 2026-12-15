@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         7M WebSocket Lab
 // @namespace    rover.tools.7m.websocket
-// @version      0.0.2
+// @version      0.0.3
 // @description  Diagnóstico experimental de WebSocket binario 7M
 // @match        https://basket.7msport.com/*
 // @grant        GM_xmlhttpRequest
@@ -73,14 +73,18 @@ function monitoring(C){
  const arr=String.raw`\[(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\[\]'"])*\]`;
  function fields(s){return [...s.slice(1,-1).matchAll(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^,]+/g)].map(x=>x[0].trim().replace(/^['"]|['"]$/g,""));}
  const n=x=>x!=null&&/^\d+$/.test(String(x))&&Number.isSafeInteger(Number(x))?Number(x):null;
- function normalized(state,v,h){if(n(state)===null||[v,h].some(a=>a.some(x=>x===null)))return null;return {state:Number(state),h1:[v[0],h[0]],h2:[v[1],h[1]],ot:[v[2],h[2]],ft:[v[3],h[3]]};}
- function webFull(body){
+ function normalized(state,v,h,format=2){
+ if(![2,4].includes(format)||n(state)===null||[v,h].some(a=>a.length!==format+2||a.some(x=>n(x)===null)||a.slice(0,-1).reduce((p,q)=>p+q,0)!==a.at(-1)))return null;
+ const periods=Array.from({length:format},(_,i)=>[v[i],h[i]]);
+ return {state:Number(state),format,periods,h1:format===2?periods[0]:[v[0]+v[1],h[0]+h[1]],h2:format===2?periods[1]:[v[2]+v[3],h[2]+h[3]],ot:[v[format],h[format]],ft:[v[format+1],h[format+1]]};
+ }
+ function webFull(body,scope="NCAA"){
   const seq=body.match(/\bGetFn\s*=\s*(\d+)/)?.[1];if(!seq)throw Error("GetFn ausente");
   const rows=[...body.matchAll(new RegExp(String.raw`\bbDt\s*\[\s*(\d+)\s*\]\s*=\s*(${arr})`,"g"))];if(!rows.length)throw Error("Cartelera vacía");
   const games=new Map();
-  for(const m of rows){const a=fields(m[2]);if(a[3]!=="NCAA"||a[2]!=="2")continue;if(games.has(m[1]))throw Error("ID duplicado");
-   const score=normalized(a[0],[17,18,21,23].map(i=>n(a[i])),[10,11,14,16].map(i=>n(a[i])));
-   games.set(m[1],{id:m[1],away:a[8],home:a[6],date:a[1],score});
+  for(const m of rows){const a=fields(m[2]);const format=n(a[2]);if(scope==="ULEB"?(a[3]!=="ULEB"||format!==4):(a[3]!=="NCAA"||format!==2))continue;if(games.has(m[1]))throw Error("ID duplicado");
+   const score=normalized(a[0],(format===4?[17,18,19,20,21,23]:[17,18,21,23]).map(i=>n(a[i])),(format===4?[10,11,12,13,14,16]:[10,11,14,16]).map(i=>n(a[i])),format);
+   games.set(m[1],{id:m[1],away:a[8],home:a[6],date:a[1],league:a[3],format,awayId:a[7],homeId:a[5],score});
   }
   return {seq,games};
  }
@@ -89,24 +93,24 @@ function monitoring(C){
   const tail=body.slice(start.index+start[0].length),end=tail.search(/\]\s*,\s*fn\s*:/);if(end<0)throw Error("Incremental incompleto");
   const data=tail.slice(0,end),records=[...data.matchAll(new RegExp(arr,"g"))].map(x=>fields(x[0]));
   if(data.trim()&&!records.length||records.some(x=>x.length<16||n(x[0])===null))throw Error("Registros inválidos");
-  const games=new Map();for(const a of records){if(a[14]!=="2")continue;const v=[7,8,11].map(i=>n(a[i])),h=[2,3,6].map(i=>n(a[i]));
-   if([...v,...h].some(x=>x===null)||[4,5,9,10].some(i=>n(a[i])!==0))continue;
-   games.set(a[0],normalized(a[1],[...v,v.reduce((x,y)=>x+y,0)],[...h,h.reduce((x,y)=>x+y,0)]));
+  const games=new Map();for(const a of records){const format=n(a[14]);if(![2,4].includes(format))continue;const v=(format===4?[7,8,9,10,11]:[7,8,11]).map(i=>n(a[i])),h=(format===4?[2,3,4,5,6]:[2,3,6]).map(i=>n(a[i]));
+   if([...v,...h].some(x=>x===null)||(format===2&&[4,5,9,10].some(i=>n(a[i])!==0)))continue;
+   games.set(a[0],normalized(a[1],[...v,v.reduce((x,y)=>x+y,0)],[...h,h.reduce((x,y)=>x+y,0)],format));
   }return {seq,games};
  }
- function mobile(x){if(!x?.home||!x?.away)return null;
-  const convert=s=>{if(s.score3||s.score4||s.scoreFull===null||s.scoreFull===undefined)return null;const a=[s.score1??0,s.score2??0,s.scoreOt??0,s.scoreFull];return a.slice(0,3).reduce((p,q)=>p+q,0)===a[3]?a:null;};
-  const a=convert(x.away),h=convert(x.home);return a&&h?normalized(x.state,a,h):null;
+ function mobile(x,format=2){if(!x?.home||!x?.away)return null;
+  const convert=s=>{if((format===2&&(s.score3||s.score4))||s.scoreFull==null)return null;const a=[s.score1??0,s.score2??0,...(format===4?[s.score3??0,s.score4??0]:[]),s.scoreOt??0,s.scoreFull];return a.slice(0,-1).reduce((p,q)=>p+q,0)===a.at(-1)?a:null;};
+  const a=convert(x.away),h=convert(x.home);return a&&h?normalized(x.state,a,h,format):null;
  }
  function sequence(old,next){if(old==null)return "baseline";const d=BigInt(next)-BigInt(old);return d===0n?"duplicate":d<0n?"regression":d===1n?"next":"gap";}
  function key(score){return JSON.stringify([score.state,score.h1,score.h2,score.ot,score.ft]);}
- function marks(s){if(!s)return [];const result=[["TOTAL",s.ft.join("-")]];if([4,8,9,10,11].includes(s.state))result.push(["H1",s.h1.join("-")]);if([8,9,10,11].includes(s.state))result.push(["H2",s.h2.join("-")]);if([9,11].includes(s.state))result.push(["FT",s.ft.join("-")]);return result;}
+ function marks(s){if(!s)return [];const result=[["TOTAL",s.ft.join("-")]];if(s.format===4){for(let i=0;i<4;i++)if(s.periods[i].some(x=>x>0))result.push(["Q"+(i+1)+"_LIVE",s.periods[i].join("-")]);if([9,11].includes(s.state))result.push(["FT",s.ft.join("-")]);return result;}if([4,8,9,10,11].includes(s.state))result.push(["H1",s.h1.join("-")]);if([8,9,10,11].includes(s.state))result.push(["H2",s.h2.join("-")]);if([9,11].includes(s.state))result.push(["FT",s.ft.join("-")]);return result;}
  function record(track,id,s,at,version,baseline,events,source){
   if(!s)return;const prev=track.get(id);
   for(const [field,value] of marks(s)){
    const before=prev?marks(prev).find(x=>x[0]===field)?.[1]:undefined;
    if(before===value)continue;
-   events.push({source,id,field,value,at,version,censored:baseline||!prev,correction:field!=="TOTAL"&&before!==undefined});
+   events.push({source,id,field,value,at,version,censored:baseline||!prev,correction:field!=="TOTAL"&&!field.endsWith("_LIVE")&&before!==undefined});
   }
   track.set(id,s);
  }
@@ -124,14 +128,14 @@ function monitoring(C){
 function launch2(C,M){
  if(document.getElementById("rover-7m-ws-lab"))return;
  const host=document.createElement("div");host.id="rover-7m-ws-lab";document.body.append(host);const root=host.attachShadow({mode:"open"});
- root.innerHTML=`<style>:host{position:fixed;left:14px;top:18px;z-index:2147483647;font:13px system-ui;color:#e6edf5;color-scheme:dark}*{box-sizing:border-box}button,input{font:inherit;color:inherit;background:#233046;border:1px solid #43516a;border-radius:6px;padding:7px}button{cursor:pointer}button:disabled{opacity:.4}section{width:min(780px,calc(100vw - 28px));max-height:85vh;overflow:auto;background:#111a28;border:1px solid #43516a;border-radius:10px;padding:13px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:10px 0}label{display:grid;gap:4px;color:#bac7d9;font-size:11px}input{width:95px}input[type=date]{width:145px}small{color:#a7b5c8}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;font-size:11px}.hidden{display:none}.scroll{max-height:300px;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:5px;border-bottom:1px solid #344256}th{position:sticky;top:0;background:#172333}</style><button id="open">7M · WebSocket Lab</button><section id="panel" class="hidden"><div class="row" style="justify-content:space-between"><strong>7M WebSocket Lab · v0.0.2</strong><button id="min">−</button></div><small>WS principal · PX/CN respaldo · NCAA automático por ID y tipo 2 del feed web. Diagnóstico, sin escribir resultados.</small><div class="row"><label>Fecha UTC+8<input type="date" id="date"></label><label>Duración (min)<input id="duration" type="number" min="1" max="60" value="15"></label><label>Polling (s)<input id="interval" type="number" min="2" max="15" value="3"></label></div><div class="row"><button id="start">Iniciar</button><button id="stop" disabled>Detener</button><button id="copy" disabled>Copiar JSON</button></div><div id="status">Listo</div><div id="metrics" class="row"></div><div class="scroll"><table><thead><tr><th>Partido V @ L</th><th>WS</th><th>PX</th><th>CN</th><th>Fuente operativa</th></tr></thead><tbody id="games"></tbody></table></div><pre id="log"></pre><small>Comparación por mismo ID, periodo y marcador; eventos iniciales o tras saltos no se utilizan como primera publicación. Polling limita la precisión; no es RTT ni tiempo desde cancha. Fecha UTC+8: debe incluir los encuentros a seguir.</small></section>`;
+ root.innerHTML=`<style>:host{position:fixed;left:14px;top:18px;z-index:2147483647;font:13px system-ui;color:#e6edf5;color-scheme:dark}*{box-sizing:border-box}button,input,select{font:inherit;color:inherit;background:#233046;border:1px solid #43516a;border-radius:6px;padding:7px}button{cursor:pointer}button:disabled{opacity:.4}section{width:min(780px,calc(100vw - 28px));max-height:85vh;overflow:auto;background:#111a28;border:1px solid #43516a;border-radius:10px;padding:13px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:10px 0}label{display:grid;gap:4px;color:#bac7d9;font-size:11px}input{width:95px}input[type=date]{width:145px}small{color:#a7b5c8}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;font-size:11px}.hidden{display:none}.scroll{max-height:300px;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:5px;border-bottom:1px solid #344256}th{position:sticky;top:0;background:#172333}</style><button id="open">7M · WebSocket Lab</button><section id="panel" class="hidden"><div class="row" style="justify-content:space-between"><strong>7M WebSocket Lab · v0.0.3</strong><button id="min">−</button></div><small>WS principal · PX/CN respaldo · ULEB (4 cuartos) o NCAA (2 tiempos) por ID del feed web. Diagnóstico, sin escribir resultados.</small><div class="row"><label>Competición<select id="scope"><option value="ULEB">ULEB · EuroCup</option><option value="NCAA">NCAA</option></select></label><label>Fecha UTC+8<input type="date" id="date"></label><label>Duración (min)<input id="duration" type="number" min="1" max="60" value="15"></label><label>Polling (s)<input id="interval" type="number" min="2" max="15" value="3"></label></div><div class="row"><button id="start">Iniciar</button><button id="stop" disabled>Detener</button><button id="copy" disabled>Copiar JSON</button></div><div id="status">Listo</div><div id="metrics" class="row"></div><div class="scroll"><table><thead><tr><th>Partido V @ L</th><th>WS</th><th>PX</th><th>CN</th><th>Fuente operativa</th></tr></thead><tbody id="games"></tbody></table></div><pre id="log"></pre><small>Comparación por mismo ID, periodo y marcador; Carteleras iniciales y paquetes recuperados se excluyen de las comparaciones; los cuartos LIVE son parciales observados, no certificados. Polling limita la precisión; no es RTT ni tiempo desde cancha. Fecha UTC+8: debe incluir los encuentros a seguir.</small></section>`;
  const $=id=>root.getElementById(id);$("date").value=new Date(Date.now()+28800000).toISOString().slice(0,10);
  let run=null,report=null;
  $("open").onclick=()=>{$("panel").classList.remove("hidden");$("open").classList.add("hidden");};$("min").onclick=()=>{$("panel").classList.add("hidden");$("open").classList.remove("hidden");};
  function render(){
   if(!report)return;
   const t=run??report._last;const m=report.metrics,comp=M.compare(report.events);
-  $("metrics").textContent=`NCAA: ${t.catalog.size} · WS updates: ${m.updates} · Cuotas: ${m.odds} · Gaps: ${m.gaps} · Recuperados HTTP: ${m.recovered} · Reconexiones: ${m.reconnects} · Comparaciones: ${comp.length} · Handshake: ${m.handshakeMs??"—"} ms`;
+  $("metrics").textContent=`${t.scope}: ${t.catalog.size} · WS updates: ${m.updates} · Cuotas: ${m.odds} · Gaps: ${m.gaps} · Recuperados HTTP: ${m.recovered} · Reconexiones: ${m.reconnects} · Comparaciones: ${comp.length} · Handshake: ${m.handshakeMs??"—"} ms`;
   $("games").replaceChildren();
   const rows=[...t.catalog.values()].filter(g=>["WS","PX","CN"].some(k=>{const s=t.tracks[k].get(g.id);return s&&s.state>0&&(s.state<9||report.events.some(e=>e.id===g.id&&e.field==="FT"&&!e.censored));}));
   for(const g of rows){const tr=document.createElement("tr"),ws=t.tracks.WS.get(g.id),px=t.tracks.PX.get(g.id),cn=t.tracks.CN.get(g.id);const healthy=k=>{if(!t.synced[k]||Date.now()-(t.lastGood[k]??0)>=(k==="WS"?20000:Math.max(15000,t.interval*4000)))return false;if(k==="WS")return true;const peer=k==="PX"?"CN":"PX";return !t.synced[peer]||Date.now()-(t.lastGood[peer]??0)>=Math.max(15000,t.interval*4000)||BigInt(t.seq[peer])-BigInt(t.seq[k])<=2n;};const chosen=healthy("WS")&&ws?"WS":healthy("PX")&&px&&healthy("CN")&&cn?(BigInt(t.seq.PX)>=BigInt(t.seq.CN)?"PX":"CN"):healthy("PX")&&px?"PX":healthy("CN")&&cn?"CN":"Sin datos fiables";
@@ -147,17 +151,17 @@ function launch2(C,M){
  });}
  const active=t=>run===t;
  function saveRequest(t,source,kind,r){if(!active(t))return;report.requests.push({source,kind,at:r.at,ms:r.ms,status:r.status,error:r.error});}
- function apply(t,source,id,score,at,version,baseline=false){if(!t.catalog.has(id))return;if(!score){t.tracks[source].delete(id);return;}M.record(t.tracks[source],id,score,at,version,baseline,report.events,source);}
+ function apply(t,source,id,score,at,version,baseline=false){if(!t.catalog.has(id))return;if(score&&score.format!==t.catalog.get(id).format)return;if(!score){t.tracks[source].delete(id);return;}M.record(t.tracks[source],id,score,at,version,baseline,report.events,source);}
  function closeSocket(t){const ws=t.ws;t.ws=null;clearTimeout(t.connectTimer);if(ws)try{ws.onclose=null;ws.onmessage=null;ws.onerror=null;if(ws.readyState===WebSocket.OPEN){ws.send(C.subscribe("0",200));ws.close(1000,"Fin");}else if(ws.readyState===WebSocket.CONNECTING)ws.close();}catch{}}
- function stop(t,why){if(!active(t))return;run=null;closeSocket(t);for(const id of t.timers)clearTimeout(id);for(const a of [...t.aborts])a();report.endedAt=new Date().toISOString();report.endReason=why;report._last=t;$("status").textContent=why;$("start").disabled=false;$("stop").disabled=true;for(const x of root.querySelectorAll("input"))x.disabled=false;render();}
+ function stop(t,why){if(!active(t))return;run=null;closeSocket(t);for(const id of t.timers)clearTimeout(id);for(const a of [...t.aborts])a();report.endedAt=new Date().toISOString();report.endReason=why;report._last=t;$("status").textContent=why;$("start").disabled=false;$("stop").disabled=true;for(const x of root.querySelectorAll("input,select"))x.disabled=false;render();}
  function later(t,fn,ms){if(!active(t))return;const id=setTimeout(()=>{t.timers.delete(id);if(active(t))fn();},ms);t.timers.add(id);}
  async function snapshot(t,k){
   const r=await request(t,`https://${M.hosts[k]}/livedts/S2_fen1.js?${Math.floor(Date.now()/1000)}`,false);if(!active(t))return false;saveRequest(t,k,"snapshot",r);
-  try{if(r.status!==200||r.error)throw Error(r.error||"HTTP "+r.status);const p=M.webFull(r.body);
+  try{if(r.status!==200||r.error)throw Error(r.error||"HTTP "+r.status);const p=M.webFull(r.body,t.scope);
    if(t.seq[k]!=null&&M.sequence(t.seq[k],p.seq)==="regression")throw Error("Snapshot regresivo");
    for(const g of p.games.values())t.catalog.set(g.id,g);
    t.tracks[k].clear();for(const g of p.games.values())apply(t,k,g.id,g.score,r.at,p.seq,true);
-   t.seq[k]=p.seq;t.synced[k]=true;t.lastGood[k]=r.at;log(t,k,`Snapshot ${p.seq} · ${p.games.size} NCAA`);return true;
+   t.seq[k]=p.seq;t.synced[k]=true;t.lastGood[k]=r.at;log(t,k,`Snapshot ${p.seq} · ${p.games.size} ${t.scope}`);return true;
   }catch(e){t.synced[k]=false;log(t,k,e.message);return false;}
  }
  async function webTick(t,k){
@@ -181,7 +185,7 @@ function launch2(C,M){
     if(BigInt(t.seq[k])+1n!==target){log(t,k,"Recuperación incompleta; nueva cartelera");await snapshot(t,k);return;}
     t.synced[k]=true;log(t,k,`Recuperados ${count} paquetes antes de ${p.seq}`);
    }
-   for(const [id,s] of p.games)apply(t,k,id,s,r.at,p.seq,rel==="gap");
+   for(const [id,s] of p.games)apply(t,k,id,s,r.at,p.seq,false);
    t.seq[k]=p.seq;t.lastGood[k]=r.at;render();
   }catch(e){t.synced[k]=false;log(t,k,e.message);}
   finally{later(t,()=>webTick(t,k),t.interval*1000);}
@@ -197,7 +201,7 @@ function launch2(C,M){
    if(r.status!==200||r.error)throw Error(r.error||"HTTP "+r.status);
    const b=r.body instanceof ArrayBuffer?new Uint8Array(r.body):ArrayBuffer.isView(r.body)?new Uint8Array(r.body.buffer,r.body.byteOffset,r.body.byteLength):null;if(!b)throw Error("REST no binario");
    const p=C.response(b);if(p.kind!=="snapshot"||p.state!==200||!p.matches?.length)throw Error(p.reason??p.message??"REST inválido");
-   t.mobile=new Map(p.matches.map(x=>[x.id,x]));t.seq.WS=p.version;t.tracks.WS.clear();for(const x of p.matches)apply(t,"WS",x.id,M.mobile(x),r.at,p.version,true);
+   t.mobile=new Map(p.matches.map(x=>[x.id,x]));t.seq.WS=p.version;t.tracks.WS.clear();for(const x of p.matches)apply(t,"WS",x.id,M.mobile(x,t.catalog.get(x.id)?.format),r.at,p.version,true);
    const ws=new WebSocket(C.WS);t.ws=ws;ws.binaryType="arraybuffer";const at=performance.now();
    t.connectTimer=setTimeout(()=>{if(active(t)&&t.ws===ws){t.reconnecting=false;retry(t,"Timeout handshake");}},15000);
    ws.onopen=()=>{if(!active(t)||t.ws!==ws)return;clearTimeout(t.connectTimer);try{ws.send(C.subscribe(p.version));report.metrics.handshakeMs=Math.round(performance.now()-at);t.reconnecting=false;t.synced.WS=false;t.lastGood.WS=Date.now();log(t,"WS","Suscripción enviada · "+p.version); }catch(e){t.reconnecting=false;retry(t,e.message);}};
@@ -209,13 +213,13 @@ function launch2(C,M){
      const rel=M.sequence(t.seq.WS,x.version);
      if(rel==="regression"||rel==="gap"){report.metrics.gaps++;throw Error("Versión "+rel+": "+t.seq.WS+" → "+x.version);}
      if(rel==="duplicate")return;
-     if(x.kind==="snapshot"){t.mobile=new Map(x.matches.map(g=>[g.id,g]));t.tracks.WS.clear();for(const g of x.matches)apply(t,"WS",g.id,M.mobile(g),at,x.version,true);}
+     if(x.kind==="snapshot"){t.mobile=new Map(x.matches.map(g=>[g.id,g]));t.tracks.WS.clear();for(const g of x.matches)apply(t,"WS",g.id,M.mobile(g,t.catalog.get(g.id)?.format),at,x.version,true);}
      else if(x.kind==="odds")report.metrics.odds++;
      else if(x.kind==="update"){
       report.metrics.updates++;
       if(x.removedFields)throw Error("Bajas detectadas; nueva cartelera necesaria");
-      for(const g of x.matches){t.mobile.set(g.id,g);apply(t,"WS",g.id,M.mobile(g),at,x.version,true);}
-      for(const g of x.updates){const old=t.mobile.get(g.id);if(!old)continue;const next=C.merge(old,g);t.mobile.set(g.id,next);apply(t,"WS",g.id,M.mobile(next),at,x.version);}
+      for(const g of x.matches){t.mobile.set(g.id,g);apply(t,"WS",g.id,M.mobile(g,t.catalog.get(g.id)?.format),at,x.version,true);}
+      for(const g of x.updates){const old=t.mobile.get(g.id);if(!old)continue;const next=C.merge(old,g);t.mobile.set(g.id,next);apply(t,"WS",g.id,M.mobile(next,t.catalog.get(g.id)?.format),at,x.version);}
      }
      t.seq.WS=x.version;t.synced.WS=true;t.lastGood.WS=at;t.failures=0;render();
     }catch(err){retry(t,err.message);}
@@ -228,9 +232,9 @@ function launch2(C,M){
  $("start").onclick=async()=>{
   if(run)return;const date=$("date").value,duration=Math.max(1,Math.min(60,Math.trunc(Number($("duration").value)||15))),interval=Math.max(2,Math.min(15,Number($("interval").value)||3));
   try{C.restUrl(date);}catch(e){$("status").textContent=e.message;return;}
-  const t={date,interval,timers:new Set(),aborts:new Set(),catalog:new Map(),tracks:{WS:new Map(),PX:new Map(),CN:new Map()},seq:{WS:null,PX:null,CN:null},synced:{WS:false,PX:false,CN:false},lastGood:{},failures:0,reconnecting:false};run=t;
-  report={version:"0.0.2",settings:{date,duration,interval},startedAt:new Date().toISOString(),metrics:{updates:0,odds:0,gaps:0,webGaps:0,recovered:0,reconnects:0,handshakeMs:null},requests:[],frames:[],events:[],log:[]};
-  $("start").disabled=true;$("stop").disabled=false;for(const x of root.querySelectorAll("input"))x.disabled=true;$("status").textContent="Monitoreo activo · WS principal";render();
+  const scope=$("scope").value;const t={date,scope,interval,timers:new Set(),aborts:new Set(),catalog:new Map(),tracks:{WS:new Map(),PX:new Map(),CN:new Map()},seq:{WS:null,PX:null,CN:null},synced:{WS:false,PX:false,CN:false},lastGood:{},failures:0,reconnecting:false};run=t;
+  report={version:"0.0.3",settings:{date,scope,duration,interval},startedAt:new Date().toISOString(),metrics:{updates:0,odds:0,gaps:0,webGaps:0,recovered:0,reconnects:0,handshakeMs:null},requests:[],frames:[],events:[],log:[]};
+  $("start").disabled=true;$("stop").disabled=false;for(const x of root.querySelectorAll("input,select"))x.disabled=true;$("status").textContent="Monitoreo activo · WS principal";render();
   later(t,()=>stop(t,"Prueba completada"),duration*60000);
   await Promise.all([snapshot(t,"PX"),snapshot(t,"CN")]);if(!active(t))return;
   connect(t);for(const k of ["PX","CN"])later(t,()=>webTick(t,k),interval*1000);watchdog(t);

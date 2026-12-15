@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         7M WebSocket Lab
 // @namespace    rover.tools.7m.websocket
-// @version      0.0.1
+// @version      0.0.2
 // @description  Diagnóstico experimental de WebSocket binario 7M
 // @match        https://basket.7msport.com/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_setClipboard
 // @connect      api-intl.7mdt.com
 // @connect      px-js-basket.7mdt.com
+// @connect      js-basket.7m.com.cn
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==
@@ -45,8 +46,9 @@ function core(wire){
   if(state!==null&&state!==200||error&&error!=="0")return {...info,kind:"error"};
   const p=get(a,4,2);if(!p)return {...info,kind:"control"};
   const any=wire(p),type=str(get(any,1,2)),raw=get(any,2,2),t=type?.split(".").pop();
-  if(!raw||!["BasketballList","BasketballListUpdate"].includes(t))return {...info,kind:"unknown",type};
-  const d=wire(raw),version=id(get(d,6,0));if(version===null)return {...info,kind:"invalid",type,reason:"Versión ausente"};
+  if(!raw||!["BasketballList","BasketballListUpdate","BasketballListLuckUpdate"].includes(t))return {...info,kind:"unknown",type};
+  const d=wire(raw),version=id(get(d,t==="BasketballListLuckUpdate"?4:6,0));if(version===null)return {...info,kind:"invalid",type,reason:"Versión ausente"};
+  if(t==="BasketballListLuckUpdate")return {...info,kind:"odds",type,version,company:num(get(d,5,0)),counts:[1,2,3].map(k=>all(d,k,2).length)};
   return {...info,kind:t==="BasketballList"?"snapshot":"update",type,version,listTimestamp:t==="BasketballList"?num(get(d,5,0)):null,matches:all(d,1,2).map(x=>match(x)),updates:t==="BasketballListUpdate"?all(d,5,2).map(x=>match(x,true)):[],removedFields:t==="BasketballListUpdate"?d.filter(x=>x.f===3).length:0};
  }
  function restUrl(date){if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error("Fecha inválida");return REST+"?matchDate="+date+"&isLive=0&timeZone=%2B08%3A00&comId=0";}
@@ -65,56 +67,163 @@ function core(wire){
  function compare(events){const by=new Map();for(const e of events){if(e.baseline||!e.score)continue;const k=e.score.join("-");if(!by.has(k))by.set(k,[]);by.get(k).push(e);}return [...by].flatMap(([score,x])=>{const a=x.filter(y=>y.source==="WS"),b=x.filter(y=>y.source==="WEB");return a.length===1&&b.length===1?[{score,wsAt:a[0].at,webAt:b[0].at,webMinusWsMs:b[0].at-a[0].at}]:[];});}
  return {WS,REST,WEB,subscribe,response,restUrl,hex,total,merge,webPacket,compare,enc,f,m};
 }
-function launch(C){
+
+function monitoring(C){
+ const hosts={PX:"px-js-basket.7mdt.com",CN:"js-basket.7m.com.cn"};
+ const arr=String.raw`\[(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\[\]'"])*\]`;
+ function fields(s){return [...s.slice(1,-1).matchAll(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^,]+/g)].map(x=>x[0].trim().replace(/^['"]|['"]$/g,""));}
+ const n=x=>x!=null&&/^\d+$/.test(String(x))&&Number.isSafeInteger(Number(x))?Number(x):null;
+ function normalized(state,v,h){if(n(state)===null||[v,h].some(a=>a.some(x=>x===null)))return null;return {state:Number(state),h1:[v[0],h[0]],h2:[v[1],h[1]],ot:[v[2],h[2]],ft:[v[3],h[3]]};}
+ function webFull(body){
+  const seq=body.match(/\bGetFn\s*=\s*(\d+)/)?.[1];if(!seq)throw Error("GetFn ausente");
+  const rows=[...body.matchAll(new RegExp(String.raw`\bbDt\s*\[\s*(\d+)\s*\]\s*=\s*(${arr})`,"g"))];if(!rows.length)throw Error("Cartelera vacía");
+  const games=new Map();
+  for(const m of rows){const a=fields(m[2]);if(a[3]!=="NCAA"||a[2]!=="2")continue;if(games.has(m[1]))throw Error("ID duplicado");
+   const score=normalized(a[0],[17,18,21,23].map(i=>n(a[i])),[10,11,14,16].map(i=>n(a[i])));
+   games.set(m[1],{id:m[1],away:a[8],home:a[6],date:a[1],score});
+  }
+  return {seq,games};
+ }
+ function webLive(body){
+  const seq=body.match(/\bfn\s*:\s*(\d+)/)?.[1],start=body.match(/\bc\s*:\s*\[/);if(!seq||!start||!/\bsxl\s*=\s*\{/.test(body))throw Error("Incremental inválido");
+  const tail=body.slice(start.index+start[0].length),end=tail.search(/\]\s*,\s*fn\s*:/);if(end<0)throw Error("Incremental incompleto");
+  const data=tail.slice(0,end),records=[...data.matchAll(new RegExp(arr,"g"))].map(x=>fields(x[0]));
+  if(data.trim()&&!records.length||records.some(x=>x.length<16||n(x[0])===null))throw Error("Registros inválidos");
+  const games=new Map();for(const a of records){if(a[14]!=="2")continue;const v=[7,8,11].map(i=>n(a[i])),h=[2,3,6].map(i=>n(a[i]));
+   if([...v,...h].some(x=>x===null)||[4,5,9,10].some(i=>n(a[i])!==0))continue;
+   games.set(a[0],normalized(a[1],[...v,v.reduce((x,y)=>x+y,0)],[...h,h.reduce((x,y)=>x+y,0)]));
+  }return {seq,games};
+ }
+ function mobile(x){if(!x?.home||!x?.away)return null;
+  const convert=s=>{if(s.score3||s.score4||s.scoreFull===null||s.scoreFull===undefined)return null;const a=[s.score1??0,s.score2??0,s.scoreOt??0,s.scoreFull];return a.slice(0,3).reduce((p,q)=>p+q,0)===a[3]?a:null;};
+  const a=convert(x.away),h=convert(x.home);return a&&h?normalized(x.state,a,h):null;
+ }
+ function sequence(old,next){if(old==null)return "baseline";const d=BigInt(next)-BigInt(old);return d===0n?"duplicate":d<0n?"regression":d===1n?"next":"gap";}
+ function key(score){return JSON.stringify([score.state,score.h1,score.h2,score.ot,score.ft]);}
+ function marks(s){if(!s)return [];const result=[["TOTAL",s.ft.join("-")]];if([3,4,8,9,10,11].includes(s.state))result.push(["H1",s.h1.join("-")]);if([8,9,10,11].includes(s.state))result.push(["H2",s.h2.join("-")]);if([9,11].includes(s.state))result.push(["FT",s.ft.join("-")]);return result;}
+ function record(track,id,s,at,version,baseline,events,source){
+  if(!s)return;const prev=track.get(id);
+  for(const [field,value] of marks(s)){
+   const before=prev?marks(prev).find(x=>x[0]===field)?.[1]:undefined;
+   if(before===value)continue;
+   events.push({source,id,field,value,at,version,censored:baseline||!prev,correction:field!=="TOTAL"&&before!==undefined});
+  }
+  track.set(id,s);
+ }
+ function compare(events){
+  const groups=new Map();
+  for(const e of events){const k=[e.id,e.field,e.value].join("|");if(!groups.has(k))groups.set(k,[]);groups.get(k).push(e);}
+  const out=[];
+  for(const [k,all] of groups){const ws=all.filter(e=>e.source==="WS"),px=all.filter(e=>e.source==="PX"),cn=all.filter(e=>e.source==="CN");if(ws.length!==1||ws[0].censored)continue;
+   const peers=[px,cn].filter(a=>a.length===1&&!a[0].censored).map(a=>a[0]);if(!peers.length)continue;
+   out.push({id:ws[0].id,field:ws[0].field,value:ws[0].value,wsAt:ws[0].at,peers:peers.map(e=>({source:e.source,at:e.at,webMinusWsMs:e.at-ws[0].at}))});
+  }return out;
+ }
+ return {hosts,webFull,webLive,mobile,sequence,key,marks,record,compare};
+}
+function launch2(C,M){
  if(document.getElementById("rover-7m-ws-lab"))return;
  const host=document.createElement("div");host.id="rover-7m-ws-lab";document.body.append(host);const root=host.attachShadow({mode:"open"});
- root.innerHTML=`<style>:host{position:fixed;left:14px;top:18px;z-index:2147483647;font:13px system-ui;color:#e6edf5;color-scheme:dark}*{box-sizing:border-box}button,input{font:inherit;color:inherit;background:#233046;border:1px solid #43516a;border-radius:6px;padding:7px}button{cursor:pointer}button:disabled{opacity:.4}section{width:min(680px,calc(100vw - 28px));max-height:85vh;overflow:auto;background:#111a28;border:1px solid #43516a;border-radius:10px;padding:13px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:10px 0}label{display:grid;gap:4px;color:#bac7d9;font-size:11px}input{width:110px}input[type=date]{width:145px}small{color:#a7b5c8}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:250px;overflow:auto;font-size:11px;border-top:1px solid #344256;padding:8px}.hidden{display:none}</style><button id="open">7M · WebSocket Lab</button><section id="panel" class="hidden"><div class="row" style="justify-content:space-between"><strong>7M WebSocket Lab · v0.0.1</strong><button id="min">−</button></div><small>REST inicial + WebSocket binario experimental. El ID opcional habilita comparación incremental web de un partido NCAA.</small><div class="row"><label>Fecha UTC+8<input type="date" id="date"></label><label>ID NCAA (opcional)<input id="target" placeholder="1371113"></label><label>Duración (min)<input id="duration" type="number" min="1" max="15" value="5"></label></div><div class="row"><button id="start">Iniciar</button><button id="stop" disabled>Detener</button><button id="copy" disabled>Copiar JSON</button></div><div id="status">Listo</div><div id="metrics" class="row"></div><pre id="log"></pre><small>Handshake y primer update no son RTT de publicación. WEB: polling cada 4 s tras respuesta, no prueba ausencia de un resultado. Sin reconexión automática.</small></section>`;
+ root.innerHTML=`<style>:host{position:fixed;left:14px;top:18px;z-index:2147483647;font:13px system-ui;color:#e6edf5;color-scheme:dark}*{box-sizing:border-box}button,input{font:inherit;color:inherit;background:#233046;border:1px solid #43516a;border-radius:6px;padding:7px}button{cursor:pointer}button:disabled{opacity:.4}section{width:min(780px,calc(100vw - 28px));max-height:85vh;overflow:auto;background:#111a28;border:1px solid #43516a;border-radius:10px;padding:13px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:10px 0}label{display:grid;gap:4px;color:#bac7d9;font-size:11px}input{width:95px}input[type=date]{width:145px}small{color:#a7b5c8}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;font-size:11px}.hidden{display:none}.scroll{max-height:300px;overflow:auto}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:5px;border-bottom:1px solid #344256}th{position:sticky;top:0;background:#172333}</style><button id="open">7M · WebSocket Lab</button><section id="panel" class="hidden"><div class="row" style="justify-content:space-between"><strong>7M WebSocket Lab · v0.0.2</strong><button id="min">−</button></div><small>WS principal · PX/CN respaldo · NCAA automático por ID y tipo 2 del feed web. Diagnóstico, sin escribir resultados.</small><div class="row"><label>Fecha UTC+8<input type="date" id="date"></label><label>Duración (min)<input id="duration" type="number" min="1" max="60" value="15"></label><label>Polling (s)<input id="interval" type="number" min="2" max="15" value="3"></label></div><div class="row"><button id="start">Iniciar</button><button id="stop" disabled>Detener</button><button id="copy" disabled>Copiar JSON</button></div><div id="status">Listo</div><div id="metrics" class="row"></div><div class="scroll"><table><thead><tr><th>Partido V @ L</th><th>WS</th><th>PX</th><th>CN</th><th>Fuente operativa</th></tr></thead><tbody id="games"></tbody></table></div><pre id="log"></pre><small>Comparación por mismo ID, periodo y marcador; eventos iniciales o tras saltos no se utilizan como primera publicación. Polling limita la precisión; no es RTT ni tiempo desde cancha. Fecha UTC+8: debe incluir los encuentros a seguir.</small></section>`;
  const $=id=>root.getElementById(id);$("date").value=new Date(Date.now()+28800000).toISOString().slice(0,10);
  let run=null,report=null;
  $("open").onclick=()=>{$("panel").classList.remove("hidden");$("open").classList.add("hidden");};$("min").onclick=()=>{$("panel").classList.add("hidden");$("open").classList.remove("hidden");};
- function render(){if(!report)return;const m=report.metrics;$("metrics").textContent=`REST: ${m.restMs??"—"} ms · Handshake: ${m.handshakeMs??"—"} ms · Primer update: ${m.firstUpdateMs??"—"} ms · Frames: ${m.frames} · Updates: ${m.updates}`;$("log").textContent=report.log.slice(-40).reverse().map(x=>`${new Date(x.at).toLocaleTimeString()} ${x.source} · ${x.detail}`).join("\n");$("copy").disabled=false;}
- function log(t,source,detail){if(run===t){report.log.push({at:Date.now(),source,detail});render();}}
- function req(t,url,binary){return new Promise(resolve=>{let done=false,h,timer;const start=performance.now();const finish=(r={},error="")=>{if(done)return;done=true;clearTimeout(timer);t.aborts.delete(abort);resolve({status:Number(r.status||0),ms:Math.round(performance.now()-start),at:Date.now(),body:binary?r.response:r.responseText,error});};const abort=()=>{finish({},"Cancelado");try{h?.abort();}catch{}};t.aborts.add(abort);timer=setTimeout(()=>{finish({},"Timeout");try{h?.abort();}catch{}},12000);try{h=GM_xmlhttpRequest({method:"GET",url,anonymous:true,timeout:10000,responseType:binary?"arraybuffer":"text",headers:binary?{Accept:"application/x-protobuf, application/octet-stream"}:undefined,onload:r=>finish(r),onerror:r=>finish(r,"Red"),ontimeout:r=>finish(r,"Timeout"),onabort:r=>finish(r,"Cancelado")});}catch(e){finish({},String(e));}});}
- function bytes(x){if(x instanceof ArrayBuffer)return new Uint8Array(x);if(ArrayBuffer.isView(x))return new Uint8Array(x.buffer,x.byteOffset,x.byteLength);throw Error("No binario");}
- function observe(t,source,score,at,version){if(!score||!t.target||run!==t)return;const k=score.join("-"),prev=t.last.get(source);if(k===prev)return;t.last.set(source,k);report.observations.push({source,at,score,version,baseline:prev===undefined});log(t,source,k);}
- function stop(t,reason){if(run!==t)return;run=null;clearTimeout(t.timer);clearTimeout(t.webTimer);clearTimeout(t.connectTimer);for(const a of [...t.aborts])a();try{if(t.ws?.readyState===WebSocket.OPEN){t.ws.send(C.subscribe("0",200));t.ws.close(1000,"Fin de prueba");}else if(t.ws?.readyState===WebSocket.CONNECTING)t.ws.close();}catch{}report.endReason=reason;report.endedAt=new Date().toISOString();$("status").textContent=reason;$("start").disabled=false;$("stop").disabled=true;for(const e of root.querySelectorAll("input"))e.disabled=false;render();}
- async function web(t){if(run!==t||!t.target)return;const r=await req(t,C.WEB,false);if(run!==t)return;try{if(r.status!==200||r.error)throw Error(r.error||"HTTP "+r.status);const p=C.webPacket(r.body,t.target);report.web.push({at:r.at,status:r.status,ms:r.ms,...p});observe(t,"WEB",p.score,r.at,p.sequence);}catch(e){report.web.push({at:r.at,status:r.status,ms:r.ms,error:e.message});}if(run===t)t.webTimer=setTimeout(()=>web(t),4000);}
- $("start").onclick=async()=>{
-  if(run)return;const date=$("date").value,target=$("target").value.trim(),duration=Math.max(1,Math.min(15,Math.trunc(Number($("duration").value)||5)));let url;
-  try{if(target&&!/^\d{1,15}$/.test(target))throw Error("ID inválido");url=C.restUrl(date);}catch(e){$("status").textContent=e.message;return;}
-  const t={target,last:new Map(),matches:new Map(),aborts:new Set()};run=t;
-  report={version:"0.0.1",settings:{date,target:target||null,durationMinutes:duration,restUrl:url,webSocket:C.WS,webPollDelayMs:4000,subscription:{type:201,sportType:2,lang:1,platform:4,appVersion:"3.1.0",channel:"pro",anonymous:true}},startedAt:new Date().toISOString(),metrics:{restMs:null,handshakeMs:null,firstFrameMs:null,firstUpdateMs:null,frames:0,updates:0},rest:null,frames:[],web:[],observations:[],log:[]};
-  $("start").disabled=true;$("stop").disabled=false;for(const e of root.querySelectorAll("input"))e.disabled=true;$("status").textContent="Cargando REST...";render();
+ function render(){
+  if(!report)return;
+  const t=run??report._last;const m=report.metrics,comp=M.compare(report.events);
+  $("metrics").textContent=`NCAA: ${t.catalog.size} · WS updates: ${m.updates} · Cuotas: ${m.odds} · Gaps: ${m.gaps} · Reconexiones: ${m.reconnects} · Comparaciones: ${comp.length} · Handshake: ${m.handshakeMs??"—"} ms`;
+  $("games").replaceChildren();
+  const rows=[...t.catalog.values()].filter(g=>["WS","PX","CN"].some(k=>{const s=t.tracks[k].get(g.id);return s&&s.state>0&&s.state<9;}));
+  for(const g of rows){const tr=document.createElement("tr"),ws=t.tracks.WS.get(g.id),px=t.tracks.PX.get(g.id),cn=t.tracks.CN.get(g.id);const healthy=k=>t.synced[k]&&Date.now()-(t.lastGood[k]??0)<(k==="WS"?20000:Math.max(15000,t.interval*4000));const chosen=healthy("WS")&&ws?"WS":healthy("PX")&&px&&healthy("CN")&&cn?(BigInt(t.seq.PX)>=BigInt(t.seq.CN)?"PX":"CN"):healthy("PX")&&px?"PX":healthy("CN")&&cn?"CN":"Sin datos fiables";
+   for(const v of [`${g.away} @ ${g.home}`,ws?.ft.join("-")??"—",px?.ft.join("-")??"—",cn?.ft.join("-")??"—",chosen]){const td=document.createElement("td");td.textContent=v;tr.append(td);} $("games").append(tr);}
+  $("log").textContent=report.log.slice(-40).reverse().map(x=>`${new Date(x.at).toLocaleTimeString()} ${x.source}: ${x.message}`).join("\n");$("copy").disabled=false;
+ }
+ function log(t,source,message){if(run===t){report.log.push({at:Date.now(),source,message});render();}}
+ function request(t,url,binary){return new Promise(resolve=>{
+  const start=performance.now();let done=false,h,timer;
+  const finish=(r={},error="")=>{if(done)return;done=true;clearTimeout(timer);t.aborts.delete(abort);resolve({at:Date.now(),ms:Math.round(performance.now()-start),status:Number(r.status||0),body:binary?r.response:r.responseText,error});};
+  const abort=()=>{finish({},"Cancelado");try{h?.abort();}catch{}};t.aborts.add(abort);timer=setTimeout(()=>{finish({},"Timeout");try{h?.abort();}catch{}},12000);
+  try{h=GM_xmlhttpRequest({method:"GET",url,anonymous:true,timeout:10000,responseType:binary?"arraybuffer":"text",headers:binary?{Accept:"application/x-protobuf, application/octet-stream"}:undefined,onload:r=>finish(r),onerror:r=>finish(r,"Red"),ontimeout:r=>finish(r,"Timeout"),onabort:r=>finish(r,"Cancelado")});}catch(e){finish({},String(e));}
+ });}
+ const active=t=>run===t;
+ function saveRequest(t,source,kind,r){if(!active(t))return;report.requests.push({source,kind,at:r.at,ms:r.ms,status:r.status,error:r.error});}
+ function apply(t,source,id,score,at,version,baseline=false){if(t.catalog.has(id))M.record(t.tracks[source],id,score,at,version,baseline,report.events,source);}
+ function closeSocket(t){const ws=t.ws;t.ws=null;clearTimeout(t.connectTimer);if(ws)try{ws.onclose=null;ws.onmessage=null;ws.onerror=null;if(ws.readyState===WebSocket.OPEN){ws.send(C.subscribe("0",200));ws.close(1000,"Fin");}else if(ws.readyState===WebSocket.CONNECTING)ws.close();}catch{}}
+ function stop(t,why){if(!active(t))return;run=null;closeSocket(t);for(const id of t.timers)clearTimeout(id);for(const a of [...t.aborts])a();report.endedAt=new Date().toISOString();report.endReason=why;report._last=t;$("status").textContent=why;$("start").disabled=false;$("stop").disabled=true;for(const x of root.querySelectorAll("input"))x.disabled=false;render();}
+ function later(t,fn,ms){if(!active(t))return;const id=setTimeout(()=>{t.timers.delete(id);if(active(t))fn();},ms);t.timers.add(id);}
+ async function snapshot(t,k){
+  const r=await request(t,`https://${M.hosts[k]}/livedts/S2_fen1.js?${Math.floor(Date.now()/1000)}`,false);if(!active(t))return false;saveRequest(t,k,"snapshot",r);
+  try{if(r.status!==200||r.error)throw Error(r.error||"HTTP "+r.status);const p=M.webFull(r.body);
+   if(t.seq[k]!=null&&M.sequence(t.seq[k],p.seq)==="regression")throw Error("Snapshot regresivo");
+   for(const g of p.games.values())t.catalog.set(g.id,g);
+   t.tracks[k].clear();for(const g of p.games.values())apply(t,k,g.id,g.score,r.at,p.seq,true);
+   t.seq[k]=p.seq;t.synced[k]=true;t.lastGood[k]=r.at;log(t,k,`Snapshot ${p.seq} · ${p.games.size} NCAA`);return true;
+  }catch(e){t.synced[k]=false;log(t,k,e.message);return false;}
+ }
+ async function webTick(t,k){
+  if(!active(t))return;
   try{
-   const r=await req(t,url,true);if(run!==t)return;report.metrics.restMs=r.ms;if(r.status!==200||r.error)throw Error("REST: "+(r.error||r.status));
-   const p=C.response(bytes(r.body));report.rest={at:r.at,status:r.status,ms:r.ms,...p,matches:undefined,count:p.matches?.length??0,targetMatch:p.matches?.find(x=>x.id===target)??null};
-   if(p.kind!=="snapshot"||p.state!==200||!p.matches?.length)throw Error("REST: "+(p.message??p.kind));
-   t.version=p.version;for(const x of p.matches)t.matches.set(x.id,x);if(target&&!t.matches.has(target))throw Error("ID no encontrado en la fecha");
-   log(t,"REST",p.matches.length+" partidos · versión "+p.version);
-   // REST is baseline only; do not attribute its score to WebSocket arrival.
-   if(target){const score=C.total(t.matches.get(target));if(score)t.last.set("WS",score.join("-"));}
-   const payload=C.subscribe(p.version);report.settings.subscription.scoreVersion=p.version;report.subscriptionHex=C.hex(payload);
-   const started=performance.now(),ws=new WebSocket(C.WS);t.ws=ws;ws.binaryType="arraybuffer";let sent=null;
-   $("status").textContent="Abriendo WebSocket...";t.connectTimer=setTimeout(()=>stop(t,"Timeout WebSocket"),15000);
-   ws.onopen=()=>{if(run!==t)return;clearTimeout(t.connectTimer);report.metrics.handshakeMs=Math.round(performance.now()-started);try{ws.send(payload);sent=performance.now();log(t,"WS","Suscripción 201 enviada");$("status").textContent="Conectado · esperando mensajes";t.timer=setTimeout(()=>stop(t,"Prueba completada"),duration*60000);if(target)web(t);}catch(e){stop(t,e.message);}};
-   ws.onmessage=e=>{if(run!==t)return;const at=Date.now(),elapsed=sent===null?null:Math.round(performance.now()-sent);report.metrics.frames++;if(report.metrics.firstFrameMs===null)report.metrics.firstFrameMs=elapsed;
-    try{const b=bytes(e.data),x=C.response(b),frame={at,elapsed,bytes:b.length,...x};report.frames.push(frame);
-     if(x.kind==="error"){log(t,"WS","API "+x.state+": "+x.message);stop(t,"Suscripción rechazada");return;}
-     if(x.kind==="update"){
-      report.metrics.updates++;if(report.metrics.firstUpdateMs===null)report.metrics.firstUpdateMs=elapsed;
-      frame.regression=BigInt(x.version)<BigInt(t.version);frame.duplicateVersion=x.version===t.version;
-      if(!frame.regression&&!frame.duplicateVersion){t.version=x.version;for(const g of x.matches)t.matches.set(g.id,g);for(const g of x.updates)t.matches.set(g.id,C.merge(t.matches.get(g.id),g));if(target&&!x.removedFields&&[...x.matches,...x.updates].some(g=>g.id===target))observe(t,"WS",C.total(t.matches.get(target)),at,x.version);}
-      log(t,"WS",`Update ${x.version} · ${x.updates.length} cambios${frame.regression?" · regresivo":""}${frame.duplicateVersion?" · repetido":""}${x.removedFields?" · contiene bajas":""}`);
-     }else if(x.kind==="snapshot"){if(BigInt(x.version)>=BigInt(t.version)){t.version=x.version;t.matches=new Map(x.matches.map(g=>[g.id,g]));t.last.delete("WS");observe(t,"WS",C.total(t.matches.get(target)),at,x.version);}log(t,"WS","Snapshot "+x.version);}
-     else log(t,"WS",x.kind+" "+(x.type??x.message??""));
-    }catch(err){let prefix=null;try{prefix=C.hex(bytes(e.data));}catch{}report.frames.push({at,elapsed,kind:"decode_error",error:err.message,prefix});log(t,"WS","No decodificado: "+err.message);}
-    if(report.frames.length>=2500)stop(t,"Límite de frames");
+   if(!t.synced[k]){await snapshot(t,k);return;}
+   const r=await request(t,`https://${M.hosts[k]}/livedts/sxl.js${k==="CN"?"?date="+Math.floor(Date.now()/1000):""}`,false);if(!active(t))return;saveRequest(t,k,"live",r);
+   if(r.status!==200||r.error)throw Error(r.error||"HTTP "+r.status);
+   const p=M.webLive(r.body),rel=M.sequence(t.seq[k],p.seq);
+   if(rel==="regression")throw Error("FN regresivo");if(rel==="duplicate"){t.lastGood[k]=r.at;return;}
+   if(rel==="gap"){report.metrics.webGaps++;log(t,k,`Salto ${t.seq[k]} → ${p.seq}; resincronización`);t.synced[k]=false;await snapshot(t,k);return;}
+   for(const [id,s] of p.games)apply(t,k,id,s,r.at,p.seq);
+   t.seq[k]=p.seq;t.lastGood[k]=r.at;render();
+  }catch(e){t.synced[k]=false;log(t,k,e.message);}
+  finally{later(t,()=>webTick(t,k),t.interval*1000);}
+ }
+ function retry(t,why){
+  if(!active(t)||t.reconnecting)return;t.reconnecting=true;t.synced.WS=false;closeSocket(t);report.metrics.reconnects++;log(t,"WS",why+" · HTTP respaldo · reconexión");
+  const delay=Math.min(30000,2000*2**Math.min(4,t.failures++));later(t,()=>connect(t),delay);
+ }
+ async function connect(t){
+  if(!active(t))return;t.reconnecting=true;t.synced.WS=false;
+  try{
+   const r=await request(t,C.restUrl(t.date),true);if(!active(t))return;saveRequest(t,"WS","REST",r);
+   if(r.status!==200||r.error)throw Error(r.error||"HTTP "+r.status);
+   const b=r.body instanceof ArrayBuffer?new Uint8Array(r.body):ArrayBuffer.isView(r.body)?new Uint8Array(r.body.buffer,r.body.byteOffset,r.body.byteLength):null;if(!b)throw Error("REST no binario");
+   const p=C.response(b);if(p.kind!=="snapshot"||p.state!==200||!p.matches?.length)throw Error(p.reason??p.message??"REST inválido");
+   t.mobile=new Map(p.matches.map(x=>[x.id,x]));t.seq.WS=p.version;t.tracks.WS.clear();for(const x of p.matches)apply(t,"WS",x.id,M.mobile(x),r.at,p.version,true);
+   const ws=new WebSocket(C.WS);t.ws=ws;ws.binaryType="arraybuffer";const at=performance.now();
+   t.connectTimer=setTimeout(()=>{if(active(t)&&t.ws===ws){t.reconnecting=false;retry(t,"Timeout handshake");}},15000);
+   ws.onopen=()=>{if(!active(t)||t.ws!==ws)return;clearTimeout(t.connectTimer);try{ws.send(C.subscribe(p.version));report.metrics.handshakeMs=Math.round(performance.now()-at);t.reconnecting=false;t.synced.WS=false;t.lastGood.WS=Date.now();log(t,"WS","Suscripción enviada · "+p.version); }catch(e){t.reconnecting=false;retry(t,e.message);}};
+   ws.onmessage=e=>{
+    if(!active(t)||t.ws!==ws)return;const at=Date.now();
+    try{const x=C.response(new Uint8Array(e.data));report.frames.push({at,bytes:e.data.byteLength,kind:x.kind,version:x.version??null,timestamp:x.timestamp??null,updates:x.updates?.length??0,oddsCounts:x.counts??null});
+     if(x.kind==="error"||x.kind==="invalid"||x.kind==="unknown")throw Error("Frame no aplicable: "+(x.message??x.type??x.kind));
+     if(x.kind==="control")return;
+     const rel=M.sequence(t.seq.WS,x.version);
+     if(rel==="regression"||rel==="gap"){report.metrics.gaps++;throw Error("Versión "+rel+": "+t.seq.WS+" → "+x.version);}
+     if(rel==="duplicate")return;
+     if(x.kind==="snapshot"){t.mobile=new Map(x.matches.map(g=>[g.id,g]));t.tracks.WS.clear();for(const g of x.matches)apply(t,"WS",g.id,M.mobile(g),at,x.version,true);}
+     else if(x.kind==="odds")report.metrics.odds++;
+     else if(x.kind==="update"){
+      report.metrics.updates++;
+      if(x.removedFields)throw Error("Bajas detectadas; nueva cartelera necesaria");
+      for(const g of x.matches){t.mobile.set(g.id,g);apply(t,"WS",g.id,M.mobile(g),at,x.version,true);}
+      for(const g of x.updates){const old=t.mobile.get(g.id);if(!old)continue;const next=C.merge(old,g);t.mobile.set(g.id,next);apply(t,"WS",g.id,M.mobile(next),at,x.version);}
+     }
+     t.seq.WS=x.version;t.synced.WS=true;t.lastGood.WS=at;t.failures=0;render();
+    }catch(err){retry(t,err.message);}
    };
-   ws.onerror=()=>{if(run===t){log(t,"WS","Error de conexión; revisar consola Firefox");$("status").textContent="Error WebSocket";}};
-   ws.onclose=e=>{if(run===t){report.close={code:e.code,reason:e.reason,wasClean:e.wasClean};stop(t,"WebSocket cerrado ("+e.code+")");}};
-  }catch(e){stop(t,e.message);}
+   ws.onerror=()=>{if(active(t)&&t.ws===ws)log(t,"WS","Error de conexión");};
+   ws.onclose=e=>{if(active(t)&&t.ws===ws){t.reconnecting=false;retry(t,"Cierre "+e.code);}};
+  }catch(e){if(active(t)){t.reconnecting=false;retry(t,e.message);}}
+ }
+ function watchdog(t){if(!active(t))return;if(t.ws?.readyState===WebSocket.OPEN&&!t.reconnecting&&Date.now()-(t.lastGood.WS??0)>30000)retry(t,"30 s sin frame de datos");render();later(t,()=>watchdog(t),5000);}
+ $("start").onclick=async()=>{
+  if(run)return;const date=$("date").value,duration=Math.max(1,Math.min(60,Math.trunc(Number($("duration").value)||15))),interval=Math.max(2,Math.min(15,Number($("interval").value)||3));
+  try{C.restUrl(date);}catch(e){$("status").textContent=e.message;return;}
+  const t={date,interval,timers:new Set(),aborts:new Set(),catalog:new Map(),tracks:{WS:new Map(),PX:new Map(),CN:new Map()},seq:{WS:null,PX:null,CN:null},synced:{WS:false,PX:false,CN:false},lastGood:{},failures:0,reconnecting:false};run=t;
+  report={version:"0.0.2",settings:{date,duration,interval},startedAt:new Date().toISOString(),metrics:{updates:0,odds:0,gaps:0,webGaps:0,reconnects:0,handshakeMs:null},requests:[],frames:[],events:[],log:[]};
+  $("start").disabled=true;$("stop").disabled=false;for(const x of root.querySelectorAll("input"))x.disabled=true;$("status").textContent="Monitoreo activo · WS principal";render();
+  later(t,()=>stop(t,"Prueba completada"),duration*60000);
+  await Promise.all([snapshot(t,"PX"),snapshot(t,"CN")]);if(!active(t))return;
+  connect(t);for(const k of ["PX","CN"])later(t,()=>webTick(t,k),interval*1000);watchdog(t);
  };
  $("stop").onclick=()=>{if(run)stop(run,"Detenido manualmente");};
- $("copy").onclick=()=>{if(report){GM_setClipboard(JSON.stringify({...report,comparisons:C.compare(report.observations)},null,2),"text");$("status").textContent+=" · JSON copiado";}};
+ $("copy").onclick=()=>{if(report){const {_last,...r}=report,t=run??_last;GM_setClipboard(JSON.stringify({...r,catalog:[...t.catalog.values()].map(({score,...g})=>g),lastScores:Object.fromEntries(Object.entries(t.tracks).map(([k,v])=>[k,Object.fromEntries(v)])),sequences:t.seq,synced:t.synced,comparisons:M.compare(r.events)},null,2),"text");$("status").textContent+=" · JSON copiado";}};
 }
-launch(core(wire));})();
+const C=core(wire);launch2(C,monitoring(C));})();

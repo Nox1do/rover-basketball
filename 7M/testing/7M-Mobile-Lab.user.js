@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         7M Mobile Lab
 // @namespace    rover.tools.7m.mobile
-// @version      0.0.1
+// @version      0.0.2
 // @description  Diagnóstico de latencia HTTP Android de SportsDT
 // @match        https://basket.7msport.com/*
 // @grant        GM_xmlhttpRequest
@@ -30,29 +30,31 @@ function core(){
     }return fields;
   }
   function inspect(bytes){
-    try{
-      const top=wire(bytes),ascii=b=>Array.from(b,x=>String.fromCharCode(x)).join("");
-      for(const outer of top.filter(x=>x.w===2)){
-        try{
-          const a=wire(outer.value),type=a.find(x=>x.f===1&&x.w===2),data=a.find(x=>x.f===2&&x.w===2);
-          if(!type||!data||!/(?:[./])BasketballList$/.test(ascii(type.value)))continue;
-          const list=wire(data.value),ids=[];
-          for(const item of list.filter(x=>x.f===1&&x.w===2)){
-            const m=wire(item.value),id=m.find(x=>x.f===1&&x.w===0),home=m.find(x=>x.f===8&&x.w===2),away=m.find(x=>x.f===9&&x.w===2);
-            if(!id||!home||!away)throw Error("Identidad de partido no confirmada");
-            const team=x=>wire(x.value).find(y=>y.f===1&&y.w===0)?.value;
-            if(!team(home)||!team(away))throw Error("ID de equipo ausente");
-            ids.push(id.value.toString());
-          }
-          if(new Set(ids).size!==ids.length)throw Error("IDs duplicados");
-          return {valid:ids.length>0,type:ascii(type.value),games:ids.length,ids,reason:ids.length?"":"BasketballList sin partidos; revisar parámetros"};
-        }catch(e){return {valid:false,reason:String(e.message)};}
-      }
-      return {valid:false,reason:"No se identificó BasketballList en Response"};
-    }catch(e){return {valid:false,reason:String(e.message)};}
-  }
+  try{
+    const top=wire(bytes);
+    const str=b=>{if(!b)return "";try{return decodeURIComponent(Array.from(b,x=>"%"+x.toString(16).padStart(2,"0")).join(""));}catch{return Array.from(b,x=>String.fromCharCode(x)).join("");}};
+    const field=(f,w)=>top.find(x=>x.f===f&&x.w===w)?.value;
+    const state=field(1,0),apiState=state==null?null:Number(state),apiError=str(field(2,2)),apiMessage=str(field(3,2));
+    const info={apiState,apiError,apiMessage};
+    if(apiState!==200||apiError&&apiError!=="0")return {...info,valid:false,reason:`API ${apiState??"sin estado"}${apiError&&apiError!=="0"?" ("+apiError+")":""}${apiMessage?": "+apiMessage:""}${apiMessage==="参数错误"?" (Error de parámetros)":""}`};
+    const outer=field(4,2);
+    if(!outer)return {...info,valid:false,reason:"Response.data ausente"};
+    const a=wire(outer),type=a.find(x=>x.f===1&&x.w===2),data=a.find(x=>x.f===2&&x.w===2);
+    if(!type||!data||!/(?:[./])BasketballList$/.test(str(type.value)))return {...info,valid:false,reason:"Response.data no es BasketballList"};
+    const list=wire(data.value),ids=[];
+    for(const item of list.filter(x=>x.f===1&&x.w===2)){
+      const m=wire(item.value),id=m.find(x=>x.f===1&&x.w===0),home=m.find(x=>x.f===8&&x.w===2),away=m.find(x=>x.f===9&&x.w===2);
+      if(!id||!home||!away)throw Error("Identidad de partido no confirmada");
+      const team=x=>wire(x.value).find(y=>y.f===1&&y.w===0)?.value;
+      if(!team(home)||!team(away))throw Error("ID de equipo ausente");
+      ids.push(id.value.toString());
+    }
+    if(new Set(ids).size!==ids.length)throw Error("IDs duplicados");
+    return {...info,valid:ids.length>0,type:str(type.value),games:ids.length,ids,reason:ids.length?"":"BasketballList sin partidos; revisar parámetros"};
+  }catch(e){return {valid:false,reason:String(e.message)};}
+}
   function url(date,zone,live,company){
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!zone||!["0","1"].includes(live)||!/^\d+$/.test(company))throw Error("Parámetros inválidos");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^(?:Z|[+-](?:0\d|1[0-7]):[0-5]\d|[+-]18:00)$/.test(zone)||!["0","1"].includes(live)||!/^\d+$/.test(company))throw Error("Parámetros inválidos");
     return "https://api-intl.7mdt.com/mobi/app/match/version/3_1/basketballMatch/listByDate?"+["matchDate="+encodeURIComponent(date),"isLive="+live,"timeZone="+encodeURIComponent(zone),"comId="+company].join("&");
   }
   function stats(rows){const a=rows.filter(x=>x.valid).map(x=>x.ms).sort((a,b)=>a-b),n=a.length;return {total:rows.length,valid:n,p50:n?(a[(n-1)>>1]+a[n>>1])/2:null,p95:n?a[Math.ceil(n*.95)-1]:null};}
@@ -62,8 +64,8 @@ function launch(C){
   if(document.getElementById("rover-7m-mobile-lab"))return;
   const host=document.createElement("div");host.id="rover-7m-mobile-lab";document.body.append(host);const root=host.attachShadow({mode:"open"});
   root.innerHTML=`<style>:host{position:fixed;left:14px;bottom:14px;z-index:2147483647;font:13px system-ui;color:#e6edf5;color-scheme:dark}*{box-sizing:border-box}button,input,select{font:inherit;color:inherit;background:#233046;border:1px solid #43516a;border-radius:6px;padding:7px}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}section{width:min(660px,calc(100vw - 28px));max-height:85vh;overflow:auto;background:#111a28;border:1px solid #43516a;border-radius:10px;padding:13px;box-shadow:0 8px 36px #0006}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:10px 0}label{display:grid;gap:4px;color:#bac7d9;font-size:11px}input{width:95px}input[type=date]{width:145px}small{color:#a7b5c8}table{width:100%;border-collapse:collapse;font-size:11px}th,td{padding:6px;text-align:left;border-bottom:1px solid #344256;overflow-wrap:anywhere}#rows{max-height:240px;overflow:auto}#status{overflow-wrap:anywhere}.hidden{display:none}strong{font-size:15px}</style>
-  <button id="open">7M · Mobile Lab</button><section class="hidden" id="panel"><div class="row" style="justify-content:space-between;margin-top:0"><strong>7M Mobile Lab · v0.0.1</strong><button id="min">−</button></div><small>Prueba HTTP Android · parámetros experimentales. No mide latencia de publicación ni WebSocket.</small>
-  <div class="row"><label>Fecha<input type="date" id="date"></label><label>Zona<input id="zone" value="+0800"></label><label>isLive<select id="live"><option>0</option><option>1</option></select></label><label>comId<input type="number" min="0" value="0" id="company"></label></div><div class="row"><label>Muestras<input type="number" id="n" min="1" max="30" value="10"></label><button id="start">Iniciar</button><button id="stop" disabled>Detener</button><button id="copy" disabled>Copiar JSON</button></div><div id="status">Listo</div><div id="summary" class="row"></div><div id="rows"><table><thead><tr><th>HTTP</th><th>ms</th><th>Bytes</th><th>Partidos</th><th>Resultado</th></tr></thead><tbody id="body"></tbody></table></div><small>Solo se incluyen en P50/P95 respuestas HTTP 200 con BasketballList no vacío e IDs de partido/equipo reconocidos. No se confirma aún el estado comercial del envoltorio ni la exactitud de los marcadores.</small></section>`;
+  <button id="open">7M · Mobile Lab</button><section class="hidden" id="panel"><div class="row" style="justify-content:space-between;margin-top:0"><strong>7M Mobile Lab · v0.0.2</strong><button id="min">−</button></div><small>Prueba HTTP Android · parámetros experimentales. No mide latencia de publicación ni WebSocket.</small>
+  <div class="row"><label>Fecha<input type="date" id="date"></label><label>Zona<input id="zone" value="+08:00"></label><label>isLive<select id="live"><option>0</option><option>1</option></select></label><label>comId<input type="number" min="0" value="0" id="company"></label></div><div class="row"><label>Muestras<input type="number" id="n" min="1" max="30" value="10"></label><button id="start">Iniciar</button><button id="stop" disabled>Detener</button><button id="copy" disabled>Copiar JSON</button></div><div id="status">Listo</div><div id="summary" class="row"></div><div id="rows"><table><thead><tr><th>HTTP</th><th>ms</th><th>Bytes</th><th>Partidos</th><th>Resultado</th></tr></thead><tbody id="body"></tbody></table></div><small>Solo se incluyen en P50/P95 respuestas HTTP 200 con BasketballList no vacío e IDs de partido/equipo reconocidos. No se confirma aún el estado comercial del envoltorio ni la exactitud de los marcadores.</small></section>`;
   const $=id=>root.getElementById(id);$("date").value=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   let rows=[],run=null,settings=null;
   $("open").onclick=()=>{$("panel").classList.remove("hidden");$("open").classList.add("hidden");};$("min").onclick=()=>{$("panel").classList.add("hidden");$("open").classList.remove("hidden");};
@@ -76,6 +78,6 @@ function launch(C){
   $("start").onclick=async()=>{if(run)return;let url;try{url=C.url($("date").value,$("zone").value.trim(),$("live").value,$("company").value);}catch(e){$("status").textContent=e.message;return;}const n=Math.max(1,Math.min(30,Math.trunc(Number($("n").value)||10)));const t={cancel:false,abort:null,wake:null};run=t;rows=[];settings={url,n,delaySeconds:5};$("start").disabled=true;$("stop").disabled=false;for(const el of root.querySelectorAll("input,select"))el.disabled=true;render();
     try{for(let i=0;i<n&&!t.cancel;i++){$("status").textContent="Solicitud "+(i+1)+"/"+n;const r=await request(url,t);t.abort=null;if(t.cancel)break;rows.push(r);render();if(i===0&&!r.valid){$("status").textContent="Primera respuesta no validada; revisar JSON antes de repetir.";return;}if(i+1<n)await new Promise(resolve=>{const timer=setTimeout(()=>{t.wake=null;resolve();},5000);t.wake=()=>{clearTimeout(timer);resolve();};});}$("status").textContent=t.cancel?"Detenido":"Prueba completada";}catch(e){$("status").textContent=String(e);}finally{run=null;$("start").disabled=false;$("stop").disabled=true;for(const el of root.querySelectorAll("input,select"))el.disabled=false;}};
   $("stop").onclick=()=>{if(run){run.cancel=true;run.abort?.();run.wake?.();}};
-  $("copy").onclick=()=>{GM_setClipboard(JSON.stringify({version:"0.0.1",settings,summary:C.stats(rows),rows},null,2),"text");$("status").textContent+=" · JSON copiado";};render();
+  $("copy").onclick=()=>{GM_setClipboard(JSON.stringify({version:"0.0.2",settings,summary:C.stats(rows),rows},null,2),"text");$("status").textContent+=" · JSON copiado";};render();
 }
 launch(core());})();

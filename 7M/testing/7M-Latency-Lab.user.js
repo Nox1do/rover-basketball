@@ -229,7 +229,20 @@ function adaptiveCore(){
       out.push({field:k,from:a??null,to:b??null,correction:!!before&&(!!sealed||decrease)});}
     if(before?.state!==after.state)out.push({field:"state",from:before?.state??null,to:after.state,correction:false});return out;
   }
-  function firstObserved(events){const by=new Map();for(const e of events){if(e.baseline||e.recovered||!e.milestone)continue;const key=e.milestone+"|"+e.value;if(!by.has(key))by.set(key,new Map());const m=by.get(key);if(!m.has(e.source))m.set(e.source,e.at);}return [...by].map(([key,values])=>({milestone:key.split("|")[0],value:key.split("|")[1],observations:[...values].map(([source,at])=>({source,at})).sort((a,b)=>a.at-b.at)}));}
+  function firstObserved(events){
+  const by=new Map();
+  for(const e of events){
+    if(!e.milestone)continue;
+    const key=e.milestone+"|"+e.value;
+    if(!by.has(key))by.set(key,new Map());
+    const m=by.get(key);
+    if(!m.has(e.source)||e.at<m.get(e.source).at)m.set(e.source,{source:e.source,at:e.at,censored:!!(e.baseline||e.recovered)});
+  }
+  return [...by].map(([key,values])=>{
+    const all=[...values.values()],excluded=all.filter(x=>x.censored).map(x=>x.source),observations=all.filter(x=>!x.censored).sort((a,b)=>a.at-b.at).map(({source,at})=>({source,at}));
+    return {milestone:key.split("|")[0],value:key.split("|")[1],excluded,comparable:excluded.length===0&&observations.length>=2,observations};
+  }).filter(x=>x.observations.length>0);
+}
   return {PX,CN,url,snapshot,packet,update,pick,gapAction,espn,opta,milestones,changes,firstObserved};
 }
 function adaptivePanel(A,C){
@@ -246,7 +259,7 @@ function adaptivePanel(A,C){
   <div class="wrap"><table><thead><tr><th>Fuente</th><th>Estado</th><th>H1</th><th>H2</th><th>OT</th><th>Total</th></tr></thead><tbody id="ad-scores"></tbody></table></div>
   <div class="wrap"><table><thead><tr><th>Periodo</th><th>Marcador V-L</th><th>Primera observación</th><th>Diferencias observadas</th></tr></thead><tbody id="ad-first"></tbody></table></div>
   <div class="wrap"><table><thead><tr><th>Hora</th><th>Fuente</th><th>Campo</th><th>Antes</th><th>Después</th><th>Tipo</th></tr></thead><tbody id="ad-events"></tbody></table></div>
-  <div class="footer"><button id="ad-copy" disabled>Copiar JSON</button><small>Hora de recepción local; no retraso respecto a cancha. Datos iniciales y recuperados no compiten por el primer lugar. Dos mirrors de 7M cuentan como una sola fuente.</small></div></div>`;
+  <div class="footer"><button id="ad-copy" disabled>Copiar JSON</button><small>Hora local: recepción de ESPN/Opta y aplicación validada de 7M. No mide retraso respecto a cancha. Datos iniciales y recuperados impiden declarar un ganador comparable. Dos mirrors de 7M cuentan como una sola fuente.</small></div></div>`;
   root.append(pane);const $=id=>root.getElementById("ad-"+id);
   $("date").value=new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   let running=null,preview=null,report=null,liveState=new Map(),cursor=null,baselineSources=new Set(),lastScores=new Map(),seenMilestones=new Map(),cooldown=new Map();
@@ -325,7 +338,7 @@ function adaptivePanel(A,C){
     const selections=sel.filter(x=>x.selected),p=C.stats(selections.map(x=>({ok:true,ms:x.effectiveMs})));
     for(const [title,value] of [["FN aplicado",cursor??"—"],["HTTP válidas",`${req.filter(x=>x.ok).length}/${req.length}`],["P50 selección",p.p50==null?"—":p.p50+" ms"],["Correcciones",events.filter(x=>x.correction&&!x.milestone).length]]){const d=document.createElement("div");d.className="ad-card";const a=document.createElement("small"),b=document.createElement("strong");a.textContent=title;b.textContent=String(value);d.append(a,b);$("cards").append(d);}
     $("scores").replaceChildren();for(const n of names){const s=lastScores.get(n);renderRow($("scores"),[n,s?.state,s?.h1,s?.h2,s?.ot,s?.ft]);}
-    $("first").replaceChildren();for(const m of A.firstObserved(events)){const first=m.observations[0];renderRow($("first"),[m.milestone,m.value,first?`${first.source} ${new Date(first.at).toLocaleTimeString()}`:"—",m.observations.map(o=>`${o.source} +${o.at-first.at} ms`).join(" · ")]);}
+    $("first").replaceChildren();for(const m of A.firstObserved(events)){const first=m.observations[0];renderRow($("first"),[m.milestone,m.value,m.comparable?`${first.source} ${new Date(first.at).toLocaleTimeString()}`:"No comparable",m.comparable?m.observations.map(o=>`${o.source} +${o.at-first.at} ms`).join(" · "):m.excluded.length?`Inicial/recuperado: ${m.excluded.join(", ")}`:"Falta otra fuente observada"]);}
     $("events").replaceChildren();for(const e of events.filter(e=>!e.milestone).slice(-100).reverse())renderRow($("events"),[new Date(e.at).toLocaleTimeString(),e.source,e.field,e.from,e.to,e.baseline?"Inicial":e.recovered?"Recuperado":e.correction?"Corrección":"Cambio"]);
     $("copy").disabled=!report;
   }

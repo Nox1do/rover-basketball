@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         cbb loader react 0.0.2
+// @name         cbb loader react 0.0.3
 // @namespace    https://roversport.net/
-// @version      0.0.2
+// @version      0.0.3
 // @description  Vincula eventos CBB en Central React con ESPN y revisa horarios, equipos y enlaces.
 // @author       noeg
 // @match        https://central.roversport.net/*
@@ -20,7 +20,7 @@
 (() => {
     "use strict";
 
-    const VERSION = "0.0.2";
+    const VERSION = "0.0.3";
     // Rover usa America/New_York, independientemente de la zona horaria del equipo.
     const ROVER_TIME_ZONE = "America/New_York";
     const TAG = "[CBB Loader React]";
@@ -610,8 +610,7 @@
         }, {});
     }
 
-    function timeComparisonLabel(item) {
-        const roverTime = clean(item?.rover?.time) || "no disponible";
+    function espnTimesLabel(item) {
         const candidates = item?.timeCandidates || [];
         const espnTimes = [...new Set(candidates.map(candidate => {
             const time = clean(candidate.time) || "no disponible";
@@ -619,7 +618,12 @@
             // Mostrar fecha si ESPN cae en un día diferente al de Rover.
             return date && date !== item?.rover?.date ? `${date} ${time}` : time;
         }))];
-        return `Rover ${roverTime} · ESPN ${espnTimes.join(", ") || "no disponible"}`;
+        return espnTimes.join(", ") || "no disponible";
+    }
+
+    function timeComparisonLabel(item) {
+        const roverTime = clean(item?.rover?.time) || "no disponible";
+        return `Rover ${roverTime} · ESPN ${espnTimesLabel(item)}`;
     }
 
     function reviewReason(item) {
@@ -698,12 +702,14 @@
         const pending = state.linkAudit.filter(isCorrectableAudit).length;
         if (fix) {
             fix.disabled = busy || !validPlan || !pending || !state.auditSignature || state.auditSignature !== state.planSignature;
-            fix.textContent = pending ? `Corregir ${pending} incorrectos` : "Corregir incorrectos";
+            fix.textContent = pending
+                ? `Corregir ${pending} ${pending === 1 ? "enlace" : "enlaces"}`
+                : "Corregir enlaces";
         }
         stop.hidden = !busy;
     }
 
-    async function analyze() {
+    async function analyze({ forAudit = false } = {}) {
         if (["analyzing", "loading", "auditing", "correcting"].includes(state.phase)) return state.plan;
         if (!isCBBView()) throw new Error("Abre Eventos — Central y espera que aparezcan la fecha y la tabla CBB.");
 
@@ -711,6 +717,7 @@
         if (!roverEvents.length) throw new Error("No encontré filas CBB con SN y equipos legibles.");
 
         state.phase = "analyzing";
+        document.getElementById(PANEL_ID)?.classList.toggle("cbbll-audit-view", forAudit);
         state.plan = [];
         state.linkAudit = [];
         state.auditSignature = "";
@@ -1114,52 +1121,178 @@
         };
     }
 
+    function auditCardContent(report) {
+        const { item, status, existingId, existingCompetition, existingUrl, error } = report;
+        const saved = existingId ? `#${existingId}` : "";
+        const expected = item.match?.eventId ? `#${item.match.eventId}` : "";
+        const facts = saved ? [["Enlace guardado", saved]] : [];
+        const competition = existingCompetition === "womens-college-basketball"
+            ? "El enlace guardado es de baloncesto femenino."
+            : "El enlace guardado es de otra competición de ESPN.";
+
+        if (isCorrectableAudit(report)) {
+            facts.push(["Enlace correcto", expected]);
+            return status === "WRONG_ESPN"
+                ? { title: "Enlace equivocado", facts }
+                : { title: "Otra competición", facts, note: competition };
+        }
+
+        if (status === "CORRECTED") {
+            return { title: "Guardado y verificado", facts };
+        }
+
+        if (status === "WRONG_COMPETITION") {
+            return { title: "Otra competición", facts, note: competition + " Confirma el partido antes de cambiar el enlace." };
+        }
+
+        if (status === "OTHER_LINK" || status === "OTHER_ESPN_FORMAT") {
+            facts.push(["Origen del enlace", linkDomainPath(existingUrl)]);
+            return {
+                title: status === "OTHER_LINK" ? "Enlace de otra fuente" : "Formato de ESPN desconocido",
+                facts,
+                note: "Abre el enlace guardado en Rover y comprueba el partido."
+            };
+        }
+
+        if (status === "CONFLICT") {
+            return { title: "Enlace guardado ambiguo", facts, note: "Comprueba el campo de URL y el enlace mostrado como «Actual» en Rover." };
+        }
+
+        if (status === "ERROR") {
+            return { title: "No se pudo verificar", facts, note: error || "Vuelve a verificar este enlace." };
+        }
+
+        const missing = item.status === "NO_MAP_AWAY" ? item.rover.away
+            : item.status === "NO_MAP_HOME" ? item.rover.home : null;
+        if (missing) {
+            const side = item.status === "NO_MAP_AWAY" ? "visitante" : "local";
+            facts.push(["Equipo", `${missing.roverName} (${side}, código Rover ${missing.roverCode})`]);
+            return { title: "Falta la equivalencia en ESPN", facts, note: "Agrega la equivalencia del equipo y vuelve a verificar." };
+        }
+
+        const titles = {
+            TIME_MISMATCH: "Horario distinto",
+            REVERSED_PAIR: "Local y visitante invertidos",
+            REVERSED_PAIR_TIME_MISMATCH: "Localía y horario distintos",
+            REVERSED_PAIR_NO_TIME: "Localía invertida y hora sin confirmar",
+            REVERSED_PAIR_NO_ESPN_TIME: "Localía invertida y hora sin confirmar",
+            MULTIPLE_MATCHES: "Más de un partido posible",
+            NO_TIME: "Falta la hora en Rover",
+            NO_ESPN_TIME: "Falta la hora en ESPN",
+            NO_DATE: "Fecha pendiente de confirmar",
+            ESPN_ERROR: "Consulta a ESPN fallida",
+            STOPPED: "Análisis interrumpido",
+            NOT_FOUND: "Partido sin coincidencia en ESPN"
+        };
+        const review = auditReviewExplanation(report);
+        if (item.timeCandidates?.length) {
+            facts.push(["Hora en Rover", item.rover.time || "Sin hora"], ["Hora en ESPN", espnTimesLabel(item)]);
+        }
+
+        const candidates = item.candidates || [];
+        if (item.status.startsWith("REVERSED_PAIR")) {
+            const candidate = candidates.find(event => String(event.eventId) === existingId) ||
+                (candidates.length === 1 ? candidates[0] : null);
+            if (candidate) facts.push(["Orden en ESPN", `${candidate.away} @ ${candidate.home}`]);
+        }
+
+        const candidateIds = review?.candidateIds || [];
+        if (candidateIds.length && (!review.matchesCandidate || candidateIds.length > 1)) {
+            facts.push(["Partidos posibles en ESPN", candidateIds.map(id => `#${id}`).join(", ")]);
+        }
+
+        let note = "Comprueba el partido antes de cambiar el enlace.";
+        if (item.status === "ESPN_ERROR" || item.status === "STOPPED") {
+            note = "Vuelve a pulsar Verificar enlaces.";
+        } else if (review?.matchesCandidate) {
+            if (item.status === "TIME_MISMATCH") note = "El ID coincide. Confirma la hora antes de cambiar el enlace.";
+            else note = "El ID coincide con un partido posible. Confirma los datos antes de cambiar el enlace.";
+        }
+        return { title: titles[item.status] || "Partido por confirmar", facts, note };
+    }
+
+    function renderAuditCard(report) {
+        const { rover } = report.item;
+        const data = auditCardContent(report);
+        const card = document.createElement("li");
+        card.className = "cbbll-audit-card";
+
+        const heading = document.createElement("h4");
+        heading.textContent = `${rover.away.roverName} @ ${rover.home.roverName}`;
+        const id = document.createElement("span");
+        id.className = "cbbll-audit-id";
+        id.textContent = `SN ${rover.roverEventId}`;
+        const title = document.createElement("p");
+        title.className = "cbbll-audit-status";
+        title.textContent = data.title;
+        card.append(heading, id, title);
+
+        if (data.facts.length) {
+            const facts = document.createElement("dl");
+            for (const [label, value] of data.facts) {
+                const term = document.createElement("dt");
+                term.textContent = label;
+                const detail = document.createElement("dd");
+                detail.textContent = value;
+                facts.append(term, detail);
+            }
+            card.append(facts);
+        }
+
+        if (data.note) {
+            const note = document.createElement("p");
+            note.textContent = data.note;
+            card.append(note);
+        }
+        return card;
+    }
+
     function renderAudit() {
         const panel = document.getElementById(PANEL_ID);
         const label = panel?.querySelector('[data-role="audit-summary"]');
-        const details = panel?.querySelector('[data-role="audit-details"]');
         const list = panel?.querySelector('[data-role="audit-list"]');
-        if (!label || !details || !list) return;
-        const c = auditTotals();
-        const review = (c.OTHER_LINK || 0) + (c.OTHER_ESPN_FORMAT || 0) +
-            (c.NEEDS_REVIEW || 0) + (c.CONFLICT || 0) + (c.ERROR || 0);
-        const wrong = (c.WRONG_ESPN || 0) + (c.WRONG_COMPETITION || 0);
-        label.textContent = state.linkAudit.length ?
-            `Links: ${c.CORRECT || 0} correctos · ${wrong} incorrectos (${c.WRONG_COMPETITION || 0} de otra competición) · ${c.CORRECTED || 0} corregidos · ${c.EMPTY || 0} vacíos · ${review} revisión` : "";
-        const items = state.linkAudit.filter(r => !["CORRECT", "EMPTY"].includes(r.status));
-        details.hidden = items.length === 0;
-        details.open = items.length > 0;
-        details.querySelector("summary").textContent = `Auditoría de links (${items.length})`;
-        list.replaceChildren();
-        for (const r of items) {
-            const line = document.createElement("div");
-            line.className = "cbbll-review-item";
-            const competition = r.existingCompetition === "womens-college-basketball" ?
-                " · ESPN femenino" : (r.existingCompetition && r.existingCompetition !== "mens-college-basketball" ?
-                    ` · ESPN ${r.existingCompetition}` : "");
-            const source = ["OTHER_LINK", "OTHER_ESPN_FORMAT"].includes(r.status) ?
-                ` · origen: ${linkDomainPath(r.existingUrl)}` : "";
-            const review = auditReviewExplanation(r);
-            const reference = r.item.match?.eventId ? "#" + r.item.match.eventId :
-                review?.candidateIds.length ? "candidatos #" + review.candidateIds.join(", #") : "sin validar";
-            line.textContent = `SN ${r.item.rover.roverEventId} · ${r.status}${competition} · ESPN anterior #${r.existingId || "?"} · esperado ${reference}${source}` +
-                (r.error ? ` · ${r.error}` : "");
-            if (review) {
-                for (const detailText of [
-                    "Motivo: " + review.reason,
-                    review.teamsComparison,
-                    review.linkAssessment
-                ]) {
-                    if (!detailText) continue;
-                    const detail = document.createElement("div");
-                    detail.className = "cbbll-review-reason cbbll-audit-reason";
-                    detail.textContent = detailText;
-                    line.appendChild(detail);
-                }
-            }
-            list.appendChild(line);
+        if (!label || !list) return;
+
+        const totals = auditTotals();
+        const checked = state.linkAudit.length;
+        label.textContent = checked
+            ? [`${checked} de ${state.plan.length} partidos revisados`,
+                totals.CORRECT ? `${totals.CORRECT} ${totals.CORRECT === 1 ? "correcto" : "correctos"}` : "",
+                totals.EMPTY ? `${totals.EMPTY} sin enlace` : ""].filter(Boolean).join(" · ")
+            : "";
+
+        const groups = [
+            { id: "fix", label: "Enlaces con corrección confirmada", open: true, items: [] },
+            { id: "review", label: "Revisión manual", open: true, items: [] },
+            { id: "done", label: "Enlaces corregidos", open: false, items: [] }
+        ];
+        const [fix, review, done] = groups;
+        for (const report of state.linkAudit) {
+            if (report.status === "CORRECT" || report.status === "EMPTY") continue;
+            const group = isCorrectableAudit(report) ? fix : report.status === "CORRECTED" ? done : review;
+            group.items.push(report);
         }
+
+        const expanded = new Map([...list.querySelectorAll("details")].map(node => [node.dataset.group, node.open]));
+        const content = document.createDocumentFragment();
+        for (const group of groups) {
+            if (!group.items.length) continue;
+            const section = document.createElement("details");
+            section.className = "cbbll-audit-group";
+            section.dataset.group = group.id;
+            section.open = expanded.get(group.id) ?? group.open;
+
+            const summary = document.createElement("summary");
+            summary.textContent = `${group.label} (${group.items.length})`;
+            const cards = document.createElement("ul");
+            cards.append(...group.items.map(renderAuditCard));
+            section.append(summary, cards);
+            content.append(section);
+        }
+        list.replaceChildren(content);
+        list.hidden = !groups.some(group => group.items.length);
     }
+
     function notifyCorrection(item, oldId, newId, oldCompetition = "mens-college-basketball") {
         const origin = oldCompetition === "womens-college-basketball" ?
             "ESPN femenino" : (oldCompetition === "mens-college-basketball" ? "ESPN" : `ESPN ${oldCompetition}`);
@@ -1342,7 +1475,7 @@
         }
         state.scoreboardCache.clear();
         state.scheduleCache.clear();
-        await analyze();
+        await analyze({ forAudit: true });
         requireAuditedTable();
         state.phase = "auditing";
         state.auditSignature = "";
@@ -1350,6 +1483,7 @@
         state.stopRequested = false;
         updateButtons();
         setProgress(0, state.plan.length);
+        log("Verificando enlaces guardados…");
         let completed = false;
         try {
             for (const item of state.plan) {
@@ -1385,8 +1519,7 @@
             }
             completed = !state.stopRequested && state.linkAudit.length === state.plan.length;
             if (completed) state.auditSignature = state.planSignature;
-            const totals = auditTotals();
-            log(`Verificación: ${totals.CORRECT || 0} correctos, ${(totals.WRONG_ESPN || 0) + (totals.WRONG_COMPETITION || 0)} incorrectos (${totals.WRONG_COMPETITION || 0} de otra competición), ${totals.EMPTY || 0} vacíos.`);
+            log(completed ? "Verificación completada." : "Verificación interrumpida. Vuelve a verificar para corregir enlaces.");
             return state.linkAudit;
         } finally {
             if (!completed) state.auditSignature = "";
@@ -1611,7 +1744,6 @@
             #${PANEL_ID} .cbbll-audit-actions button { flex:1; }
             #${PANEL_ID} [data-action="audit"] { background:#ccfbf1; color:#0f766e; }
             #${PANEL_ID} [data-action="fix"] { background:#b45309; color:white; }
-            #${PANEL_ID} .cbbll-audit-summary { margin-top:5px; font-size:11px; font-weight:700; color:#92400e; }
             #${PANEL_ID} .cbbll-progress { height:7px; margin:9px 0 6px; overflow:hidden; background:#e7edf7; border-radius:10px; }
             #${PANEL_ID} .cbbll-progress > i { display:block; width:0; height:100%; background:#22c55e; transition:width .15s ease; }
             #${PANEL_ID} .cbbll-status { display:flex; justify-content:space-between; gap:8px; color:#475569; font-size:11px; }
@@ -1623,7 +1755,48 @@
             #${PANEL_ID} .cbbll-review-item { padding:6px 7px; margin-top:5px; background:#fff7ed; border-left:3px solid #f59e0b; border-radius:5px; }
             #${PANEL_ID} .cbbll-review-matchup { color:#17233c; font-size:11px; font-weight:800; }
             #${PANEL_ID} .cbbll-review-reason { margin-top:2px; color:#9a3412; font-size:10px; font-weight:600; }
-            #${PANEL_ID} .cbbll-audit-reason { line-height:1.4; white-space:normal; overflow-wrap:anywhere; }
+            #${PANEL_ID}.cbbll-audit-view {
+                width: min(410px, calc(100vw - 32px));
+                max-height: calc(100vh - 126px);
+                overflow-y: auto;
+            }
+            #${PANEL_ID}.cbbll-audit-view :is([data-role="summary"], [data-role="review-details"]),
+            #${PANEL_ID} [data-role="audit-list"][hidden],
+            #${PANEL_ID} [data-role="audit-summary"]:empty { display: none; }
+            #${PANEL_ID} .cbbll-audit-summary {
+                margin: 10px 0 6px; color: #334155; font-size: 12px; font-weight: 700;
+            }
+            #${PANEL_ID} .cbbll-audit-group {
+                --audit-ink: #854d0e; --audit-fill: #fffbeb; --audit-border: #fde68a;
+                margin-top: 8px; border: 1px solid var(--audit-border); border-radius: 8px;
+                background: var(--audit-fill);
+            }
+            #${PANEL_ID} .cbbll-audit-group[data-group="fix"] {
+                --audit-ink: #991b1b; --audit-fill: #fef2f2; --audit-border: #fecaca;
+            }
+            #${PANEL_ID} .cbbll-audit-group[data-group="done"] {
+                --audit-ink: #166534; --audit-fill: #f0fdf4; --audit-border: #bbf7d0;
+            }
+            #${PANEL_ID} .cbbll-audit-group > summary {
+                padding: 8px 10px; cursor: pointer; color: var(--audit-ink); font-size: 12px; font-weight: 800;
+            }
+            #${PANEL_ID} .cbbll-audit-group ul {
+                display: grid; gap: 6px; list-style: none; padding: 0 7px 7px; margin: 0;
+            }
+            #${PANEL_ID} .cbbll-audit-card {
+                min-width: 0; padding: 8px 10px; background: white;
+                border: 1px solid var(--audit-border); border-radius: 6px; overflow-wrap: anywhere;
+            }
+            #${PANEL_ID} .cbbll-audit-card h4 { margin: 0; color: #17233c; font-size: 13px; font-weight: 800; }
+            #${PANEL_ID} .cbbll-audit-id { color: #475569; font-size: 11px; font-weight: 600; }
+            #${PANEL_ID} .cbbll-audit-card p { margin: 4px 0 0; color: #334155; font-size: 11px; }
+            #${PANEL_ID} .cbbll-audit-card .cbbll-audit-status { color: var(--audit-ink); font-weight: 800; font-size: 12px; }
+            #${PANEL_ID} .cbbll-audit-card dl {
+                display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 2px 8px;
+                margin: 5px 0 0; font-size: 11px;
+            }
+            #${PANEL_ID} .cbbll-audit-card dt { color: #475569; }
+            #${PANEL_ID} .cbbll-audit-card dd { margin: 0; font-weight: 750; }
             #${LAUNCHER_ID} {
                 position: fixed; right: 16px; bottom: 16px; z-index: 2147483000;
                 border: 0; border-radius: 8px; padding: 9px 12px; color: #fff;
@@ -1670,15 +1843,15 @@
                     <button type="button" data-action="load" disabled>Cargar enlaces</button>
                     <button type="button" data-action="stop" hidden>Detener</button>
                 </div>
-                <div class="cbbll-audit-actions"><button type="button" data-action="audit">Verificar enlaces</button><button type="button" data-action="fix" disabled>Corregir incorrectos</button></div>
+                <div class="cbbll-audit-actions"><button type="button" data-action="audit">Verificar enlaces</button><button type="button" data-action="fix" disabled>Corregir enlaces</button></div>
                 <div class="cbbll-progress"><i data-role="bar"></i></div>
                 <div class="cbbll-status">
                     <span data-role="last">Listo para analizar.</span>
                     <span data-role="count">0/0</span>
                 </div>
                 <div class="cbbll-result-summary" data-role="summary" aria-live="polite"></div>
-                <div class="cbbll-audit-summary" data-role="audit-summary" aria-live="polite"></div>
-                <details class="cbbll-review" data-role="audit-details" hidden><summary>Links por revisar</summary><div class="cbbll-review-list" data-role="audit-list"></div></details>
+                <div class="cbbll-audit-summary" data-role="audit-summary" role="status"></div>
+                <div data-role="audit-list" hidden></div>
                 <details class="cbbll-review" data-role="review-details" hidden>
                     <summary data-role="review-title">⚠ Requieren revisión (0)</summary>
                     <div class="cbbll-review-list" data-role="review-list"></div>

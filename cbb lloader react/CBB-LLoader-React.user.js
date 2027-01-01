@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         cbb loader react 0.0.3
+// @name         cbb loader react 0.0.4
 // @namespace    https://roversport.net/
-// @version      0.0.3
+// @version      0.0.4
 // @description  Vincula eventos CBB en Central React con ESPN y revisa horarios, equipos y enlaces.
 // @author       noeg
 // @match        https://central.roversport.net/*
@@ -20,7 +20,7 @@
 (() => {
     "use strict";
 
-    const VERSION = "0.0.3";
+    const VERSION = "0.0.4";
     // Rover usa America/New_York, independientemente de la zona horaria del equipo.
     const ROVER_TIME_ZONE = "America/New_York";
     const TAG = "[CBB Loader React]";
@@ -64,6 +64,8 @@
             window.removeEventListener("urlchange", schedulePanelRefresh);
             document.getElementById(PANEL_ID)?.remove();
             document.getElementById(LAUNCHER_ID)?.remove();
+            const style = document.getElementById(STYLE_ID);
+            if (style?.dataset.version === VERSION) style.remove();
         }
     };
     runtimeWindow[RUNTIME_KEY] = runtime;
@@ -79,6 +81,7 @@
         planSelectedDate: "",
         planServer: "",
         linkAudit: [],
+        auditView: false,
         auditSignature: ""
     };
 
@@ -592,6 +595,7 @@
         const panel = document.getElementById(PANEL_ID);
         const line = panel?.querySelector('[data-role="last"]');
         if (line) line.textContent = message;
+        if (kind === "error" && panel) panel.querySelector('[data-role="progress"]').hidden = false;
     }
 
     function setProgress(done, total) {
@@ -654,7 +658,7 @@
         if (!details || !title || !list) return;
 
         const items = state.plan.filter(item => item.status !== "READY");
-        details.hidden = items.length === 0;
+        details.hidden = state.auditView || items.length === 0;
         details.open = items.length > 0;
         title.textContent = `⚠ Requieren revisión (${items.length})`;
         list.replaceChildren();
@@ -707,6 +711,9 @@
                 : "Corregir enlaces";
         }
         stop.hidden = !busy;
+        const progress = panel.querySelector('[data-role="progress"]');
+        progress.hidden = state.auditView && !busy && Boolean(state.auditSignature) &&
+            state.log.at(-1)?.kind !== "error";
     }
 
     async function analyze({ forAudit = false } = {}) {
@@ -717,7 +724,8 @@
         if (!roverEvents.length) throw new Error("No encontré filas CBB con SN y equipos legibles.");
 
         state.phase = "analyzing";
-        document.getElementById(PANEL_ID)?.classList.toggle("cbbll-audit-view", forAudit);
+        state.auditView = forAudit;
+        document.getElementById(PANEL_ID)?.classList.toggle("cbbll-audit-view", state.auditView);
         state.plan = [];
         state.linkAudit = [];
         state.auditSignature = "";
@@ -726,7 +734,10 @@
         state.planServer = currentServer();
         renderAudit();
         const oldSummary = document.querySelector(`#${PANEL_ID} [data-role="summary"]`);
-        if (oldSummary) oldSummary.textContent = "";
+        if (oldSummary) {
+            oldSummary.hidden = state.auditView;
+            oldSummary.textContent = "";
+        }
         renderReviewDetails();
         state.stopRequested = false;
         updateButtons();
@@ -1123,127 +1134,133 @@
 
     function auditCardContent(report) {
         const { item, status, existingId, existingCompetition, existingUrl, error } = report;
-        const saved = existingId ? `#${existingId}` : "";
-        const expected = item.match?.eventId ? `#${item.match.eventId}` : "";
-        const facts = saved ? [["Enlace guardado", saved]] : [];
+        const facts = existingId ? [["ID guardado", `#${existingId}`]] : [];
         const competition = existingCompetition === "womens-college-basketball"
-            ? "El enlace guardado es de baloncesto femenino."
-            : "El enlace guardado es de otra competición de ESPN.";
+            ? "El enlace abre un partido de baloncesto femenino."
+            : "El enlace abre un partido de otra competición.";
 
         if (isCorrectableAudit(report)) {
-            facts.push(["Enlace correcto", expected]);
+            facts.push(["ID correcto", `#${item.match.eventId}`]);
             return status === "WRONG_ESPN"
-                ? { title: "Enlace equivocado", facts }
-                : { title: "Otra competición", facts, note: competition };
+                ? { title: "El enlace abre otro partido", facts }
+                : { title: competition, facts };
         }
 
-        if (status === "CORRECTED") {
-            return { title: "Guardado y verificado", facts };
-        }
-
+        if (status === "CORRECTED") return { title: "Nuevo enlace guardado y verificado", facts };
         if (status === "WRONG_COMPETITION") {
-            return { title: "Otra competición", facts, note: competition + " Confirma el partido antes de cambiar el enlace." };
+            return { title: competition, facts, note: "Confirma el partido antes de cambiar el enlace." };
         }
 
         if (status === "OTHER_LINK" || status === "OTHER_ESPN_FORMAT") {
             facts.push(["Origen del enlace", linkDomainPath(existingUrl)]);
             return {
-                title: status === "OTHER_LINK" ? "Enlace de otra fuente" : "Formato de ESPN desconocido",
+                title: status === "OTHER_LINK" ? "El enlace es de otra página" : "Formato de enlace desconocido",
                 facts,
-                note: "Abre el enlace guardado en Rover y comprueba el partido."
+                note: "Abre el enlace en Rover y comprueba el partido."
             };
         }
 
         if (status === "CONFLICT") {
-            return { title: "Enlace guardado ambiguo", facts, note: "Comprueba el campo de URL y el enlace mostrado como «Actual» en Rover." };
+            return {
+                title: "Rover muestra datos distintos para el enlace",
+                facts,
+                note: "Compara el campo de URL con el enlace que Rover muestra como «Actual»."
+            };
         }
 
         if (status === "ERROR") {
-            return { title: "No se pudo verificar", facts, note: error || "Vuelve a verificar este enlace." };
+            if (error) facts.push(["Detalle del error", error]);
+            return { title: "No se pudo comprobar el enlace", facts, note: "Vuelve a pulsar «Verificar enlaces»." };
         }
 
         const missing = item.status === "NO_MAP_AWAY" ? item.rover.away
             : item.status === "NO_MAP_HOME" ? item.rover.home : null;
         if (missing) {
-            const side = item.status === "NO_MAP_AWAY" ? "visitante" : "local";
-            facts.push(["Equipo", `${missing.roverName} (${side}, código Rover ${missing.roverCode})`]);
-            return { title: "Falta la equivalencia en ESPN", facts, note: "Agrega la equivalencia del equipo y vuelve a verificar." };
+            const side = item.status === "NO_MAP_AWAY" ? "Visitante" : "Local";
+            facts.push([`${side} · código Rover`, missing.roverCode]);
+            return {
+                title: `Falta vincular ${missing.roverName} con ESPN`,
+                facts,
+                note: "Hace falta añadir el equipo al cargador para verificar este enlace."
+            };
         }
 
         const titles = {
-            TIME_MISMATCH: "Horario distinto",
-            REVERSED_PAIR: "Local y visitante invertidos",
-            REVERSED_PAIR_TIME_MISMATCH: "Localía y horario distintos",
-            REVERSED_PAIR_NO_TIME: "Localía invertida y hora sin confirmar",
-            REVERSED_PAIR_NO_ESPN_TIME: "Localía invertida y hora sin confirmar",
-            MULTIPLE_MATCHES: "Más de un partido posible",
+            TIME_MISMATCH: "Las horas del partido son distintas",
+            REVERSED_PAIR: "El local y el visitante están invertidos",
+            REVERSED_PAIR_TIME_MISMATCH: "Los equipos están invertidos y las horas son distintas",
+            REVERSED_PAIR_NO_TIME: "Los equipos están invertidos y falta la hora",
+            REVERSED_PAIR_NO_ESPN_TIME: "Los equipos están invertidos y falta la hora",
+            MULTIPLE_MATCHES: "Hay varios partidos posibles en ESPN",
             NO_TIME: "Falta la hora en Rover",
             NO_ESPN_TIME: "Falta la hora en ESPN",
-            NO_DATE: "Fecha pendiente de confirmar",
-            ESPN_ERROR: "Consulta a ESPN fallida",
-            STOPPED: "Análisis interrumpido",
-            NOT_FOUND: "Partido sin coincidencia en ESPN"
+            NO_DATE: "Falta confirmar la fecha en Rover",
+            ESPN_ERROR: "No se pudo consultar ESPN",
+            STOPPED: "Verificación interrumpida",
+            NOT_FOUND: "No se encontró el partido en ESPN"
         };
         const review = auditReviewExplanation(report);
-        if (item.timeCandidates?.length) {
-            facts.push(["Hora en Rover", item.rover.time || "Sin hora"], ["Hora en ESPN", espnTimesLabel(item)]);
-        }
+        const comparison = item.timeCandidates?.length
+            ? [["Rover", item.rover.time || "Sin hora"], ["ESPN", espnTimesLabel(item)]]
+            : [];
 
-        const candidates = item.candidates || [];
         if (item.status.startsWith("REVERSED_PAIR")) {
+            const candidates = item.candidates || [];
             const candidate = candidates.find(event => String(event.eventId) === existingId) ||
                 (candidates.length === 1 ? candidates[0] : null);
-            if (candidate) facts.push(["Orden en ESPN", `${candidate.away} @ ${candidate.home}`]);
+            if (candidate?.away && candidate?.home) {
+                facts.push(["Visitante en ESPN", candidate.away], ["Local en ESPN", candidate.home]);
+            }
         }
 
         const candidateIds = review?.candidateIds || [];
         if (candidateIds.length && (!review.matchesCandidate || candidateIds.length > 1)) {
-            facts.push(["Partidos posibles en ESPN", candidateIds.map(id => `#${id}`).join(", ")]);
+            facts.push(["IDs posibles en ESPN", candidateIds.map(id => `#${id}`).join(", ")]);
         }
 
         let note = "Comprueba el partido antes de cambiar el enlace.";
         if (item.status === "ESPN_ERROR" || item.status === "STOPPED") {
-            note = "Vuelve a pulsar Verificar enlaces.";
-        } else if (review?.matchesCandidate) {
-            if (item.status === "TIME_MISMATCH") note = "El ID coincide. Confirma la hora antes de cambiar el enlace.";
-            else note = "El ID coincide con un partido posible. Confirma los datos antes de cambiar el enlace.";
+            note = "Vuelve a pulsar «Verificar enlaces».";
+        } else if (review?.matchesCandidate && item.status === "TIME_MISMATCH") {
+            note = "Los equipos coinciden. Confirma la hora.";
         }
-        return { title: titles[item.status] || "Partido por confirmar", facts, note };
+        return { title: titles[item.status] || "Partido por confirmar", facts, comparison, note };
+    }
+
+    function auditElement(tag, className, value) {
+        const element = document.createElement(tag);
+        if (className) element.className = className;
+        if (value !== undefined) element.textContent = value;
+        return element;
+    }
+
+    function renderAuditFacts(values, className) {
+        const list = auditElement("dl", className);
+        for (const [label, value] of values) {
+            const pair = document.createElement("div");
+            pair.append(auditElement("dt", "", label), auditElement("dd", "", value));
+            list.append(pair);
+        }
+        return list;
     }
 
     function renderAuditCard(report) {
         const { rover } = report.item;
         const data = auditCardContent(report);
-        const card = document.createElement("li");
-        card.className = "cbbll-audit-card";
-
-        const heading = document.createElement("h4");
-        heading.textContent = `${rover.away.roverName} @ ${rover.home.roverName}`;
-        const id = document.createElement("span");
-        id.className = "cbbll-audit-id";
-        id.textContent = `SN ${rover.roverEventId}`;
-        const title = document.createElement("p");
-        title.className = "cbbll-audit-status";
-        title.textContent = data.title;
-        card.append(heading, id, title);
-
-        if (data.facts.length) {
-            const facts = document.createElement("dl");
-            for (const [label, value] of data.facts) {
-                const term = document.createElement("dt");
-                term.textContent = label;
-                const detail = document.createElement("dd");
-                detail.textContent = value;
-                facts.append(term, detail);
-            }
-            card.append(facts);
+        const card = auditElement("li", "cbbll-review-item cbbll-audit-card");
+        card.append(
+            auditElement("h4", "cbbll-review-matchup", `${rover.away.roverName} @ ${rover.home.roverName}`),
+            auditElement("p", "cbbll-audit-status", data.title)
+        );
+        if (data.comparison?.length) {
+            card.append(renderAuditFacts(data.comparison, "cbbll-audit-comparison"));
         }
+        if (data.note) card.append(auditElement("p", "cbbll-audit-note", data.note));
 
-        if (data.note) {
-            const note = document.createElement("p");
-            note.textContent = data.note;
-            card.append(note);
-        }
+        const details = auditElement("details", "cbbll-audit-technical");
+        details.append(auditElement("summary", "", "Ver detalles"));
+        details.append(renderAuditFacts([["SN de Rover", rover.roverEventId], ...data.facts], "cbbll-audit-facts"));
+        card.append(details);
         return card;
     }
 
@@ -1253,38 +1270,49 @@
         const list = panel?.querySelector('[data-role="audit-list"]');
         if (!label || !list) return;
 
-        const totals = auditTotals();
-        const checked = state.linkAudit.length;
-        label.textContent = checked
-            ? [`${checked} de ${state.plan.length} partidos revisados`,
-                totals.CORRECT ? `${totals.CORRECT} ${totals.CORRECT === 1 ? "correcto" : "correctos"}` : "",
-                totals.EMPTY ? `${totals.EMPTY} sin enlace` : ""].filter(Boolean).join(" · ")
-            : "";
-
         const groups = [
-            { id: "fix", label: "Enlaces con corrección confirmada", open: true, items: [] },
-            { id: "review", label: "Revisión manual", open: true, items: [] },
-            { id: "done", label: "Enlaces corregidos", open: false, items: [] }
+            { id: "fix", label: "Por corregir", open: true, items: [] },
+            { id: "review", label: "Requieren revisión", open: true, items: [] },
+            { id: "done", label: "Ya corregidos", open: false, items: [] }
         ];
         const [fix, review, done] = groups;
+        const totals = auditTotals();
         for (const report of state.linkAudit) {
             if (report.status === "CORRECT" || report.status === "EMPTY") continue;
             const group = isCorrectableAudit(report) ? fix : report.status === "CORRECTED" ? done : review;
             group.items.push(report);
         }
 
-        const expanded = new Map([...list.querySelectorAll("details")].map(node => [node.dataset.group, node.open]));
+        const checked = state.linkAudit.length;
+        label.hidden = checked === 0;
+        label.replaceChildren();
+        if (checked) {
+            const count = checked === state.plan.length ? checked : `${checked} de ${state.plan.length}`;
+            label.append(auditElement("strong", "", `${count} ${checked === 1 && state.plan.length === 1 ? "partido revisado" : "partidos revisados"}`));
+            const badges = auditElement("ul", "cbbll-audit-counts");
+            const counts = [
+                [totals.CORRECT || 0, "correcto", "correctos", "ok"],
+                [fix.items.length, "por corregir", "por corregir", "fix"],
+                [review.items.length, "por revisar", "por revisar", "review"],
+                [done.items.length, "corregido", "corregidos", "ok"],
+                [totals.EMPTY || 0, "sin enlace", "sin enlace", "empty"]
+            ];
+            for (const [number, singular, plural, tone] of counts) {
+                if (number) badges.append(auditElement("li", `cbbll-audit-count-${tone}`, `${number} ${number === 1 ? singular : plural}`));
+            }
+            label.append(badges);
+        }
+
+        const expanded = new Map([...list.querySelectorAll("details[data-group]")].map(node => [node.dataset.group, node.open]));
         const content = document.createDocumentFragment();
         for (const group of groups) {
             if (!group.items.length) continue;
-            const section = document.createElement("details");
-            section.className = "cbbll-audit-group";
+            const section = auditElement("details", "cbbll-review cbbll-audit-group");
             section.dataset.group = group.id;
             section.open = expanded.get(group.id) ?? group.open;
 
-            const summary = document.createElement("summary");
-            summary.textContent = `${group.label} (${group.items.length})`;
-            const cards = document.createElement("ul");
+            const summary = auditElement("summary", "", `${group.label} (${group.items.length})`);
+            const cards = auditElement("ul", "cbbll-audit-cards");
             cards.append(...group.items.map(renderAuditCard));
             section.append(summary, cards);
             content.append(section);
@@ -1719,9 +1747,11 @@
     }
 
     function installStyles() {
-        if (document.getElementById(STYLE_ID)) return;
+        const previous = document.getElementById(STYLE_ID);
+        if (previous?.dataset.version === VERSION) return;
         const style = document.createElement("style");
         style.id = STYLE_ID;
+        style.dataset.version = VERSION;
         style.textContent = `
             #${PANEL_ID} {
                 position: fixed; right: 16px; top: 74px; z-index: 2147483000;
@@ -1756,47 +1786,56 @@
             #${PANEL_ID} .cbbll-review-matchup { color:#17233c; font-size:11px; font-weight:800; }
             #${PANEL_ID} .cbbll-review-reason { margin-top:2px; color:#9a3412; font-size:10px; font-weight:600; }
             #${PANEL_ID}.cbbll-audit-view {
-                width: min(410px, calc(100vw - 32px));
-                max-height: calc(100vh - 126px);
-                overflow-y: auto;
+                width: min(365px, calc(100vw - 32px));
+                max-height: calc(100vh - 130px);
+                max-height: calc(100dvh - 130px);
+                overflow: auto;
+                overscroll-behavior: contain;
             }
-            #${PANEL_ID}.cbbll-audit-view :is([data-role="summary"], [data-role="review-details"]),
-            #${PANEL_ID} [data-role="audit-list"][hidden],
-            #${PANEL_ID} [data-role="audit-summary"]:empty { display: none; }
+            #${PANEL_ID} :is([data-role="summary"], [data-role="review-details"], [data-role="audit-summary"],
+                [data-role="audit-list"])[hidden] { display: none; }
             #${PANEL_ID} .cbbll-audit-summary {
-                margin: 10px 0 6px; color: #334155; font-size: 12px; font-weight: 700;
+                margin-top: 10px; color: #17233c; font-size: 12px;
             }
+            #${PANEL_ID} .cbbll-audit-counts {
+                display: flex; flex-wrap: wrap; gap: 5px; list-style: none; margin: 5px 0 0; padding: 0;
+            }
+            #${PANEL_ID} .cbbll-audit-counts li {
+                border-radius: 5px; padding: 2px 6px; font-size: 11px; background: #f1f5f9; color: #334155;
+            }
+            #${PANEL_ID} .cbbll-audit-counts .cbbll-audit-count-ok { background: #dcfce7; color: #166534; }
+            #${PANEL_ID} .cbbll-audit-counts .cbbll-audit-count-fix { background: #fee2e2; color: #991b1b; }
+            #${PANEL_ID} .cbbll-audit-counts .cbbll-audit-count-review { background: #fef3c7; color: #854d0e; }
             #${PANEL_ID} .cbbll-audit-group {
-                --audit-ink: #854d0e; --audit-fill: #fffbeb; --audit-border: #fde68a;
-                margin-top: 8px; border: 1px solid var(--audit-border); border-radius: 8px;
-                background: var(--audit-fill);
+                --audit-text: #854d0e; --audit-fill: #fff7ed; --audit-line: #f59e0b;
             }
             #${PANEL_ID} .cbbll-audit-group[data-group="fix"] {
-                --audit-ink: #991b1b; --audit-fill: #fef2f2; --audit-border: #fecaca;
+                --audit-text: #991b1b; --audit-fill: #fef2f2; --audit-line: #f87171;
             }
             #${PANEL_ID} .cbbll-audit-group[data-group="done"] {
-                --audit-ink: #166534; --audit-fill: #f0fdf4; --audit-border: #bbf7d0;
+                --audit-text: #166534; --audit-fill: #f0fdf4; --audit-line: #4ade80;
             }
-            #${PANEL_ID} .cbbll-audit-group > summary {
-                padding: 8px 10px; cursor: pointer; color: var(--audit-ink); font-size: 12px; font-weight: 800;
-            }
-            #${PANEL_ID} .cbbll-audit-group ul {
-                display: grid; gap: 6px; list-style: none; padding: 0 7px 7px; margin: 0;
-            }
+            #${PANEL_ID} .cbbll-audit-group > summary { color: var(--audit-text); font-size: 12px; }
+            #${PANEL_ID} .cbbll-audit-cards { list-style: none; padding: 0; margin: 0; }
             #${PANEL_ID} .cbbll-audit-card {
-                min-width: 0; padding: 8px 10px; background: white;
-                border: 1px solid var(--audit-border); border-radius: 6px; overflow-wrap: anywhere;
+                margin-top: 6px; padding: 7px 9px; background: var(--audit-fill); border-color: var(--audit-line);
+                overflow-wrap: anywhere;
             }
-            #${PANEL_ID} .cbbll-audit-card h4 { margin: 0; color: #17233c; font-size: 13px; font-weight: 800; }
-            #${PANEL_ID} .cbbll-audit-id { color: #475569; font-size: 11px; font-weight: 600; }
-            #${PANEL_ID} .cbbll-audit-card p { margin: 4px 0 0; color: #334155; font-size: 11px; }
-            #${PANEL_ID} .cbbll-audit-card .cbbll-audit-status { color: var(--audit-ink); font-weight: 800; font-size: 12px; }
-            #${PANEL_ID} .cbbll-audit-card dl {
-                display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 2px 8px;
-                margin: 5px 0 0; font-size: 11px;
+            #${PANEL_ID} .cbbll-audit-card h4 { margin: 0; font-size: 12px; }
+            #${PANEL_ID} .cbbll-audit-status { margin: 2px 0 0; color: var(--audit-text); font-size: 11px; font-weight: 750; }
+            #${PANEL_ID} .cbbll-audit-note { margin: 3px 0 0; color: #334155; font-size: 11px; }
+            #${PANEL_ID} .cbbll-audit-comparison {
+                display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 4px 0 0;
             }
-            #${PANEL_ID} .cbbll-audit-card dt { color: #475569; }
-            #${PANEL_ID} .cbbll-audit-card dd { margin: 0; font-weight: 750; }
+            #${PANEL_ID} .cbbll-audit-comparison > div { display: flex; flex-wrap: wrap; gap: 0 5px; align-items: baseline; }
+            #${PANEL_ID} .cbbll-audit-card dt { color: #475569; font-size: 11px; }
+            #${PANEL_ID} .cbbll-audit-card dd { margin: 0; color: #17233c; font-size: 11px; font-weight: 750; }
+            #${PANEL_ID} .cbbll-audit-technical { margin-top: 4px; color: #475569; font-size: 11px; }
+            #${PANEL_ID} .cbbll-audit-technical summary { cursor: pointer; }
+            #${PANEL_ID} .cbbll-audit-facts { margin: 3px 0 0; }
+            #${PANEL_ID} .cbbll-audit-facts > div {
+                display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 5px; margin-top: 2px;
+            }
             #${LAUNCHER_ID} {
                 position: fixed; right: 16px; bottom: 16px; z-index: 2147483000;
                 border: 0; border-radius: 8px; padding: 9px 12px; color: #fff;
@@ -1804,7 +1843,8 @@
             }
             #${PANEL_ID} { width: min(350px, calc(100vw - 32px)); }
         `;
-        document.head.appendChild(style);
+        if (previous) previous.replaceWith(style);
+        else document.head.appendChild(style);
     }
 
     function ensureLauncher() {
@@ -1844,13 +1884,15 @@
                     <button type="button" data-action="stop" hidden>Detener</button>
                 </div>
                 <div class="cbbll-audit-actions"><button type="button" data-action="audit">Verificar enlaces</button><button type="button" data-action="fix" disabled>Corregir enlaces</button></div>
-                <div class="cbbll-progress"><i data-role="bar"></i></div>
-                <div class="cbbll-status">
-                    <span data-role="last">Listo para analizar.</span>
-                    <span data-role="count">0/0</span>
+                <div data-role="progress">
+                    <div class="cbbll-progress"><i data-role="bar"></i></div>
+                    <div class="cbbll-status">
+                        <span data-role="last">Listo para analizar.</span>
+                        <span data-role="count">0/0</span>
+                    </div>
                 </div>
                 <div class="cbbll-result-summary" data-role="summary" aria-live="polite"></div>
-                <div class="cbbll-audit-summary" data-role="audit-summary" role="status"></div>
+                <div class="cbbll-audit-summary" data-role="audit-summary" role="status" hidden></div>
                 <div data-role="audit-list" hidden></div>
                 <details class="cbbll-review" data-role="review-details" hidden>
                     <summary data-role="review-title">⚠ Requieren revisión (0)</summary>
@@ -1887,7 +1929,10 @@
                     stop();
                 }
             });
+            panel.classList.toggle("cbbll-audit-view", state.auditView);
+            panel.querySelector('[data-role="summary"]').hidden = state.auditView;
             document.body.appendChild(panel);
+            if (state.auditView) renderAudit();
         }
 
         return panel;
